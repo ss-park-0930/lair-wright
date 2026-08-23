@@ -17,9 +17,13 @@ A scenario can specify:
 - traps and room placement;
 - active and passive skills with levels;
 - room sizes and defense presets;
+- placed path pieces and available path-piece counts;
+- stage construction-point limit and the final path, facility, and trap allocation;
+- route-influence zones, zones actually traversed, and effects carried into the next stage;
+- enemy groups, group intelligence, invasion-momentum definitions, escape triggers, and carried dungeon-map effects;
 - player-agent policy.
 
-Invalid IDs, unavailable rooms, exceeded room limits, and incompatible loadouts fail during scenario construction.
+Invalid IDs, unavailable rooms, exceeded room, path-piece, or construction-point limits, disconnected paths, hero-guard bypasses, and incompatible loadouts fail during scenario construction.
 
 ## 3. Determinism
 
@@ -57,9 +61,9 @@ Compare a control and candidate with identical seed sequences. Use these for her
 
 Run one stage over many seeds and report clear rate and distributions.
 
-### Expedition batches
+### Defense-run batches
 
-Run all six stages, checkpoints, progression, and resource spending.
+Run one or more six-stage invasion cycles, tactical and strategic maintenance, invasion choices, progression, attrition, rally use, and resource spending. Long-run tests stop at an explicit stage or cycle limit even though the game mode itself is unbounded.
 
 ### Content smoke tests
 
@@ -71,10 +75,19 @@ Load and execute every character, trap, skill, stage, and reward at least once.
 
 - clear rate;
 - clear or defeat time;
-- nest-health mean and percentiles;
+- hero-health mean and percentiles;
+- hero deaths, rally consumption, and final reached stage;
 - leak count by wave and enemy type;
 - mana earned, spent, and remaining;
+- guaranteed stage-clear mana, mission bonus, and strategic actions affordable after each stage;
 - relocation count and cost.
+- route usage by enemy intelligence tier, path length, and wave;
+- invalid path-edit rejection and path-piece usage by type.
+- construction-point allocation to path edits, facilities, and traps;
+- route-influence-zone traversal and next-stage effect activation;
+- enemy-group size, cohesion, route split, and arrival spread;
+- invasion momentum at each room entry, healing or mana recovery, and every granted stat modifier;
+- escape attempts, escape successes, denied escapes, and resulting dungeon-map effects on later invasions;
 
 ### Character
 
@@ -84,6 +97,8 @@ Load and execute every character, trap, skill, stage, and reward at least once.
 - enemies blocked and total block time;
 - expected and observed critical rate;
 - level curve and unlock timing.
+- monster life loss, stage elimination, reserve substitution, and permanent-death rate;
+- outcome distributions by maximum-life tier, mutation, and individual ability loadout.
 
 ### Trap and skill
 
@@ -91,14 +106,17 @@ Load and execute every character, trap, skill, stage, and reward at least once.
 - targets per activation;
 - damage and control duration;
 - contribution per cooldown and per mana;
-- paired clear-rate and nest-health delta.
+- paired clear-rate and hero-health delta.
 
 ### Special content
 
 - treasure-goblin appearance, escape, and kill rates;
 - treasure-card contribution;
+- life-restoration and resurrection usage and survival contribution;
 - named-ticket drop validation;
 - named-monster uplift over a comparable common monster.
+- capturable named-invader appearance, capture, persuasion, and recruitment rates.
+- stage-mission generation validity, completion rate, reward contribution, and incompatible-condition rejection.
 
 Reports include mean, minimum, maximum, and P10/P50/P90 where meaningful.
 
@@ -109,6 +127,14 @@ Reports include mean, minimum, maximum, and P10/P50/P90 where meaningful.
 - Keep expected ranges beside the scenario test so failures explain the intended balance.
 - Store reports for analysis, but do not make large JSON snapshots the only regression oracle.
 - Automated balance tests detect regressions and outliers; human playtests decide whether interaction and pacing are fun.
+- Route tests use explicit seeds, verify every valid route receives enemies when the wave is large enough, and compare low- and high-intelligence path-length distributions without requiring exact random totals.
+- Construction-point tests compare direct, long-detour, facility-heavy, and trap-heavy layouts with the same stage and seed set, and report whether one allocation dominates across unrelated enemy compositions.
+- Construction-point validation counts each path coordinate that differs from the stage baseline once, including removed coordinates and shapes changed by automatic connections. It separately sums facility and trap construction-point costs and never charges for room size, monster placement, or automatically created room-to-room passages.
+- Path changes cost one construction point per coordinate that differs from the stage baseline. Content tests fail when a facility or trap has no declared construction-point cost or declares a cost below two.
+- Route-influence tests verify that merely connecting an unused route does not activate a zone, a traversed zone activates only once, and its disclosed effect is applied to the next selected stage.
+- Group-route tests verify normal groups contain three to five members, preserve their declared cohesion behavior, distribute across valid routes, and allow only declared low-intelligence behavior to split individual members.
+- Invasion-momentum tests compare direct and long routes with identical seeds, verify momentum rises only during actual road movement, respects each enemy's cap, and applies only the recovery and stat effects declared by that enemy type.
+- Escape tests verify disclosed triggers, removal from the active wave after a successful escape, absence of kill rewards, interruption by defeat or suppression, and exact application of the declared dungeon-map effect to later waves, turns, or stages.
 
 ## 8. Test framework structure
 
@@ -131,7 +157,7 @@ tests/
 ├─ scenarios/
 │  ├─ micro/
 │  ├─ stages/
-│  └─ expeditions/
+│  └─ defense_runs/
 └─ regression/
 ```
 

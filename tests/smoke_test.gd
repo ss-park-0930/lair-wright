@@ -46,7 +46,7 @@ func run_test() -> void:
 
 	var second_result := "not_run"
 	if game.phase == game.Phase.CHECKPOINT:
-		game.buy_checkpoint_option({"name": "몬스터 전투 훈련", "description": "", "cost": 36, "id": "damage"})
+		game.buy_checkpoint_option({"name_key": &"CHECKPOINT_DAMAGE_NAME", "description_key": &"CHECKPOINT_DAMAGE_DESC", "cost": 36, "id": "damage"})
 		game.start_battle()
 		second_result = simulate_stage(game, true)
 		print("SMOKE: stage2 result=", second_result, " time=", game.stage_elapsed, " nest_hp=", game.nest_hp, " hero_lv=", game.hero_level, " monster_lv=", game.highest_defender_level(), " mana=", game.mana, " moves=", game.moves_made)
@@ -89,8 +89,9 @@ func difficulty_curve_is_monotonic(game) -> bool:
 	for value in range(1, 101):
 		game.difficulty = value
 		var enemy_count := total_stage_enemies(game)
-		var hp_modifier: float = game.difficulty_modifier(0.63, 1.55, 1.15)
-		var damage_modifier: float = game.difficulty_modifier(0.60, 1.50, 1.10)
+		var multipliers: DifficultyMultipliers = game.current_difficulty_multipliers()
+		var hp_modifier: float = multipliers.get_enemy_health()
+		var damage_modifier: float = multipliers.get_enemy_attack()
 		var spawn_window: float = game.current_spawn_window()
 		if enemy_count < previous_count or hp_modifier < previous_hp or damage_modifier < previous_damage or spawn_window > previous_spawn_window:
 			push_error("Difficulty curve reversed at %d." % value)
@@ -117,16 +118,16 @@ func probe_pause_and_sight(game) -> void:
 	game.wave_index = 0
 	game.spawn_enemy("scout")
 	var probe_enemy = game.enemies[0]
-	var tank_node := int(game.rooms[int(game.defenders[0]["room"])]["node"])
-	var archer_node := int(game.rooms[int(game.defenders[3]["room"])]["node"])
-	if game.enemy_is_visible(tank_node, probe_enemy, float(game.defenders[0]["range"])):
+	var tank_node := int(game.rooms[game.defenders[0].room_index]["node"])
+	var archer_node := int(game.rooms[game.defenders[3].room_index]["node"])
+	if game.enemy_is_visible(tank_node, probe_enemy, game.defenders[0].get_definition().get_attack_range()):
 		push_error("Melee unit saw an enemy at the distant entrance.")
 	probe_enemy["segment_progress"] = 0.82
-	if not game.enemy_is_visible(tank_node, probe_enemy, float(game.defenders[0]["range"])):
+	if not game.enemy_is_visible(tank_node, probe_enemy, game.defenders[0].get_definition().get_attack_range()):
 		push_error("Melee unit could not see an enemy near its room entrance.")
 	probe_enemy["segment"] = 1
 	probe_enemy["segment_progress"] = 0.5
-	if not game.enemy_is_visible(archer_node, probe_enemy, float(game.defenders[3]["range"])):
+	if not game.enemy_is_visible(archer_node, probe_enemy, game.defenders[3].get_definition().get_attack_range()):
 		push_error("Archer could not see an enemy along its connected corridor.")
 	game.enemies.clear()
 	game.wave_index = -1
@@ -187,7 +188,7 @@ func move_unit_if_ready(game, unit_index: int, target_room: int) -> void:
 	if unit_index >= game.defenders.size():
 		return
 	var unit = game.defenders[unit_index]
-	if not bool(unit["alive"]) or int(unit["room"]) == target_room or float(unit["move_cd"]) > 0.0:
+	if not unit.is_alive() or unit.room_index == target_room or unit.reposition_cooldown > 0.0:
 		return
 	game.selected_defender = unit_index
 	game.move_selected_defender(target_room)

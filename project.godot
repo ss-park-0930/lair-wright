@@ -31,6 +31,11 @@ project/assembly_name="Nest Command Prototype"
 
 theme/default_font_multichannel_signed_distance_field=true
 
+[internationalization]
+
+locale/translations=PackedStringArray("res://localization/game.en.translation", "res://localization/game.ko.translation")
+locale/fallback="ko"
+
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0

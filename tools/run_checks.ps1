@@ -17,7 +17,10 @@ function Invoke-GodotCheck {
     )
 
     Write-Host "[$Label]"
-    $output = & $godotPath @Arguments 2>&1
+    $logName = ($Label -replace '[^A-Za-z0-9]', '_').ToLowerInvariant()
+    $logPath = Join-Path $projectRoot ".godot/$logName.log"
+    $effectiveArguments = @("--log-file", $logPath) + $Arguments
+    $output = & $godotPath @effectiveArguments 2>&1
     $exitCode = $LASTEXITCODE
     $output | ForEach-Object { Write-Host $_ }
     $hasScriptError = $output | Select-String -Pattern "SCRIPT ERROR|Parse Error|Compile Error"
@@ -29,9 +32,25 @@ function Invoke-GodotCheck {
 Invoke-GodotCheck -Label "Editor scan" -Arguments @(
     "--headless", "--editor", "--path", $projectRoot, "--quit"
 )
+Invoke-GodotCheck -Label "Internationalization" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/i18n_test.gd"
+)
 Invoke-GodotCheck -Label "Domain foundation" -Arguments @(
     "--headless", "--path", $projectRoot,
     "--script", "res://tests/balance/domain_foundation_test.gd"
+)
+Invoke-GodotCheck -Label "Dungeon map" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/dungeon/dungeon_map_test.gd"
+)
+Invoke-GodotCheck -Label "Map editor" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/dungeon/map_editor_test.gd"
+)
+Invoke-GodotCheck -Label "Enemy route assignment" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/enemy_route_assignment_test.gd"
 )
 Invoke-GodotCheck -Label "Prototype smoke" -Arguments @(
     "--headless", "--path", $projectRoot,

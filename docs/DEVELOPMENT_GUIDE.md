@@ -98,7 +98,16 @@ Battle diagnostics include:
 
 Random seeds and input commands must be sufficient to reproduce an automated battle. Logs must distinguish domain calculations, application flow, presentation, and infrastructure failures.
 
-## 9. Review checklist
+## 9. Internationalization
+
+- Every string visible to a player uses an uppercase `SCREAMING_SNAKE_CASE` translation key.
+- Domain definitions store `StringName` keys such as `CHAR_ROCK_JAW`; they never store translated display text.
+- Presentation code resolves keys through `tr()` immediately before display.
+- Every key must have both `en` and `ko` values in `localization/game.csv`.
+- Parameterized messages keep their `%s`, `%d`, and `%f` placeholders compatible across every locale.
+- `tests/i18n_test.gd` verifies catalog completeness at runtime and rejects Korean display literals in gameplay scripts.
+
+## 10. Review checklist
 
 - Is the rule in the correct domain?
 - Does it depend on a stable port at a real boundary?
@@ -108,9 +117,10 @@ Random seeds and input commands must be sufficient to reproduce an automated bat
 - Is randomness injected and reproducible?
 - Are failure and boundary cases tested?
 - Does a new content file pass ID and reference validation?
+- Are all new player-facing strings translated in English and Korean?
 - Does the change preserve the legacy smoke test until migration completes?
 
-## 10. Completion criteria for a feature
+## 11. Completion criteria for a feature
 
 A feature is complete when:
 
@@ -121,3 +131,59 @@ A feature is complete when:
 - content validation passes;
 - headless Godot validation passes;
 - player-visible behavior has been manually exercised where relevant.
+
+## 12. Dungeon map editor
+
+Run `tools/run_map_editor.ps1` to open the release-excluded graph editor. The editor starts with a valid 24×15 map and supports:
+
+- a room-free default lattice with the entrance on the left and the hero guard immediately before the nest on the right;
+- path, entrance, hero-guard, nest, room, and facility nodes selected directly from one palette without a separate kind selector or placement mode;
+- one square, label-free node list containing a selection-and-edit tool, entrance, hero guard, nest, facility, 1/3/5 rooms, a disconnected-path eraser, and 42 directly placeable path pieces, including four fixed-orientation diagonal-to-cardinal junctions such as `>-`; the eight one-arm endpoint definitions remain load-compatible but are hidden from authoring;
+- path strokes receive a round center join derived from their rendered width, preventing visible seams where multiple arms meet;
+- the disconnected-path eraser targets an invalid red neighbor cell, previews every affected source path without mutating the document, and removes only the arms entering that cell on left-click;
+- room nodes store capacity and an absolute quarter-cell anchor but no implicit path piece;
+- one-, three-, and five-unit rooms occupy 1×1, 2×2, and 3×3 outer grid cells respectively;
+- room placement and movement require one subcell (half an outer grid cell) of clearance from every room and visible path segment and show an invalid hover preview in red;
+- a selected room palette item remains active after placement so the same room size can be placed repeatedly; select the room again through selection-and-edit or temporary Alt selection before editing its path passages;
+- `RoomAdjacencyPolicy` searches every outward-facing perimeter-port pair and chooses the shortest Euclidean passage of at most two subcells, breaking equal-distance ties by the strongest alignment between passage and both port directions; aligned rooms therefore retain center-to-center cardinal passages, staggered nearby rooms can use their closest corners, and a `(2, 2)` diagonal gap remains rejected because its shortest passage exceeds one outer cell;
+- `RoomPathBridgePolicy` gives a real path node in the one-cell gap priority over derived room adjacency and attaches both facing room ports to that shared path node; a cross piece at the midpoint is therefore valid and makes its horizontal room passages and vertical path arms one semantic and visual intersection;
+- right-clicking either a direct room-room passage or one half of a shared-path room bridge removes the entire pair passage and records a typed `RoomPassageSuppressionDocument`; direct adjacency and bridge auto-connection both honor the suppression, while undo restores it;
+- clicking a different room while room-passage editing is active switches the selected outline and passage editor to that last-clicked room, including while a path target is pending;
+- a red outline around the complete room footprint is validation feedback rather than selection feedback; automatic adjacency replaces any obsolete stored room-path passage occupying the same port so valid adjacent placements do not retain a false validation error;
+- placing a room over a path center or half-cell-offset across adjacent centers uses `RoomPlacementPlanner` to remove every path whose visible segment enters the room interior, repair the surviving external arms, and convert them into explicit room passages; room-backed terminal arms are valid in graph validation and protected from the disconnected-path eraser;
+- placement hit testing uses the raw pointed grid cell rather than snapping back to a room whose enlarged footprint is under the pointer, preventing a new room preview or click from silently repositioning and overlapping that existing room;
+- room replacement additionally requires an exact quarter-cell anchor match; sharing only the same outer grid cell never bypasses overlap validation or replaces the existing room;
+- after selecting an existing room for passage editing, select one of its eight perimeter ports and then the exact target path node; a stored room-path connection or derived room-room adjacency creates a room graph edge, and additional entrances must use unused ports;
+- a room passage extends exactly one subcell (half an outer cell) from the chosen port, and the canvas highlights only path nodes whose visible segment contains that contact point;
+- `RoomPathContactPolicy` runs only for a newly placed, replaced, or moved path and creates typed entrances at every exactly touched free room port whose path piece has a room-facing arm before clearance validation; on replacement it compares the previous and next masks and removes a typed room entrance when its former room-facing arm disappears. Loading a document does not run this authoring action, so a passage the user explicitly removed stays removed;
+- after a port is chosen, its filled marker remains visible until the target is chosen; committed passages render before room fills so every path stays behind the room;
+- a room can be selected directly regardless of the active palette tool; cyan-outlined empty ports start passage addition, red-outlined ports are unavailable, clicking a filled-blue room-path port removes that stored passage, and a filled-blue derived room-room port is updated by moving or removing either room;
+- right-clicking a committed room-passage stroke removes only that typed entrance connection; elsewhere during room entrance selection it cancels only the current passage attempt or closes passage editing and always keeps the room; room deletion remains a separate action after passage editing has closed;
+- paths render below rooms regardless of creation order, while committed room passages use the same beige stroke and width as ordinary paths; cyan and red markers are reserved for editing previews;
+- room-capacity labels render after entrance overlays and use a dark outline, keeping the number legible near cyan connectors;
+- entrance, hero-guard, and nest are path-piece-free marker nodes with one explicit eight-direction road connection; placing one opens passage editing, only adjacent cells containing a real path are valid cyan candidates, the current red direction can be clicked to disconnect it, and the short marker-to-boundary road renders above the path layer without creating an implicit path node;
+- path placement, deletion, and movement are rejected when they violate room clearance or invalidate a stored room entrance, except that an arm ending at the explicit port of its connected room is a valid clearance and terminal contact; rooms without at least one valid entrance fail document validation;
+- path-piece structural validation still checks bounds, reciprocal arms, dangling terminals, and marker contacts on the tile layout, while required entrance-to-guard-to-nest reachability runs on the rebuilt typed document graph so room-path and room-room edges are valid route segments; facilities are excluded as route intermediates;
+- facilities occupy path-free cells, may be placed while inactive, become active when at least one adjacent path port aims at the facility, and display valid contacts with cyan markers;
+- `DungeonMapGraphDocument.dedicated_facility_zone` stores the map-authored facility-only rectangle; the prototype uses the two leftmost columns, the canvas renders it below the grid, and facility definitions that require it call `FacilityPathConnectionPolicy.can_place_at(..., true)` while ordinary facilities remain unrestricted by the zone;
+- a non-empty dedicated facility zone must stay inside the map bounds and survives typed document duplication and resource save/load;
+- path hover preview derives auto-connection changes on a temporary document and shows the selected piece plus every changed neighbor translucently;
+- left-click places; the selection-and-edit tool reopens room or E/H/N passage editing; holding Alt temporarily shows and uses that tool without losing the previous palette selection and changes the cursor to the selection arrow, while Alt + drag moves one selected non-room node with a drag preview; room ports without an exact path-segment candidate are red and ignore input; room placement continues with a valid perimeter-port click and exact-path click; right-clicking a path while room-passage editing is active closes that editor and deletes the path, detaching both bridge ports before direct adjacency is derived again, while right-click elsewhere cancels only the passage attempt; right-click cancels a provisional marker, but changing palette tools keeps that unconnected marker on the map; Delete/Backspace deletes the selected node; Ctrl + mouse wheel zooms; and Ctrl + Z undoes; modifier input changes the canvas cursor to selection or zoom feedback;
+- the shortcut reference uses a smaller font inside its own fixed-height vertical scroll area, so it cannot expand into or beyond the node-list layout;
+- clicking the active palette item again clears the placement selection and hover preview; clicking another item switches selection normally;
+- select-then-left-click placement and direct palette-to-grid drag-and-drop placement;
+- reciprocal auto-connection: adding a piece grows the matching neighbor branch and removing it restores the neighbor's remaining shape;
+- a translucent map-cell preview of the selected path piece, room, or facility before placement;
+- a faint outer path grid with a dotted 2×2 room-placement subgrid; room hover and placement snap to the pointed quarter-cell;
+- single-node selection with no additive multi-selection;
+- Alt + drag movement for one non-room node; rooms must be deleted and placed again to change position;
+- Alt input takes priority over room-port editing without starting a room drag;
+- a drag preview that renders the selected movable node at its prospective position;
+- automatic selection cleanup when selected tiles are deleted directly or as a side effect of an edit;
+- destination overwrite when a moved non-room node is dropped on an existing tile, with out-of-bounds moves rejected;
+- initial fit to the available editor width, right-click deletion, Ctrl + mouse-wheel zoom, and button or Ctrl+Z undo for map edits;
+- automatic edge rebuilding from reciprocal eight-direction connectors;
+- live disconnected-path, dangling-connector, and hero-bypass validation;
+- typed `.tres` save and load.
+
+The editor saves draft `DungeonMapGraphDocument` resources. Saving does not mean the map is valid. A map may enter production content only after `DungeonMapGraphBuilder.validate()` succeeds and the authoring document is compiled into an immutable runtime definition. Do not hand-edit graph edges; they are generated data.

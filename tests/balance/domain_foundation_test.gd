@@ -9,6 +9,7 @@ func _init() -> void:
 
 func run_tests() -> void:
 	_test_foundation_types_are_available()
+	_test_character_catalog_and_combat_state()
 	_test_difficulty_anchor_values()
 	_test_difficulty_curve_is_monotonic()
 	_test_seeded_critical_simulation_is_repeatable()
@@ -28,6 +29,28 @@ func _test_foundation_types_are_available() -> void:
 	var random_source := SeededRandomSource.new(1)
 	_expect(random_source is RandomSource, "seeded random source did not implement RandomSource")
 	_expect(random_source.next_float() >= 0.0, "seeded random source could not generate a value")
+
+
+func _test_character_catalog_and_combat_state() -> void:
+	var catalog: CharacterCatalog = PrototypeCharacterCatalog.new()
+	_expect(catalog.has_definition(&"rock_jaw"), "prototype catalog is missing rock_jaw")
+	_expect(catalog.has_definition(&"converted_marksman"), "prototype catalog is missing converted_marksman")
+	var tank := catalog.get_definition(&"rock_jaw")
+	_expect(tank.get_role() == CharacterRole.Type.TANK, "rock_jaw role changed")
+	_expect_close(tank.get_maximum_health(), 230.0, "rock_jaw maximum health")
+	_expect_close(tank.get_critical_profile().get_chance(), 0.05, "rock_jaw critical chance")
+
+	var state := CharacterCombatState.new(tank, 2, 0.5)
+	_expect(state.room_index == 2, "character initial room changed")
+	_expect(not state.receive_damage(30.0), "character was defeated too early")
+	_expect_close(state.current_health, 200.0, "character damage state")
+	state.heal(500.0)
+	_expect_close(state.current_health, 230.0, "character healing cap")
+	var gained_levels := state.add_experience(100)
+	_expect(not gained_levels.is_empty() and state.level > 1, "character did not gain combat levels")
+	state.reset_for_stage(0.25)
+	_expect(state.level == 1 and state.experience == 0, "stage reset did not clear combat growth")
+	_expect_close(state.current_health, 230.0, "stage reset health")
 
 
 func _test_difficulty_anchor_values() -> void:

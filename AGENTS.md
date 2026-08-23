@@ -30,7 +30,8 @@ These rules apply to the whole repository.
 - Name signals in the past tense, such as `unit_died` and `stage_started`.
 - Prefix private members and private helper methods with `_`.
 - Use `##` documentation comments for public contracts and non-obvious rules.
-- Keep player-facing text behind localization keys in new production code.
+- Every player-facing string must use a localization key. Domain and content data store `StringName` keys; only presentation code calls `tr()`.
+- Add both English and Korean entries to `localization/game.csv` for every new key. Never add hard-coded display text to gameplay scripts.
 
 ## Testing
 
@@ -39,6 +40,7 @@ These rules apply to the whole repository.
 - A balance change requires a focused unit or scenario test and the existing smoke suite.
 - Prefer range assertions and paired same-seed A/B comparisons over exact golden numbers.
 - Balance reports must identify the stage, difficulty, seed range, loadout, and agent policy.
+- Run `tests/i18n_test.gd` whenever display text or content names change.
 - Keep the legacy prototype runnable until the replacement reaches verified feature parity.
 
 ## Change discipline
