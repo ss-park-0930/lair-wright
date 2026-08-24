@@ -22,6 +22,8 @@ func can_place(
 	if not RoomFootprint.is_inside_map(room_anchor, room_capacity, document.grid_size):
 		return false
 	var room_rect := Rect2(RoomFootprint.get_subcell_rect(room_anchor, room_capacity))
+	if _overlaps_dedicated_facility_zone(document, room_rect):
+		return false
 	var current_room := document.get_node_by_id(ignored_room_id) \
 		if not ignored_room_id.is_empty() else null
 	for node in document.nodes:
@@ -61,13 +63,31 @@ func _is_connected_room_segment(
 	if room == null:
 		return false
 	for connection in room.room_entrance_connections:
-		if connection.path_node_id == path_node.id \
-			and _room_path_connection_policy.get_port_point(
-				room,
-				connection.port_direction
-			).is_equal_approx(path_end):
+		if connection.path_node_id != path_node.id:
+			continue
+		if _room_path_connection_policy.get_authored_port_point(
+			room,
+			connection
+		).is_equal_approx(path_end) or _room_path_connection_policy.get_authored_connection_point(
+			room,
+			connection
+		).is_equal_approx(path_end):
 			return true
 	return false
+
+
+func _overlaps_dedicated_facility_zone(
+	document: DungeonMapGraphDocument,
+	room_rect: Rect2
+) -> bool:
+	var zone := document.dedicated_facility_zone
+	if zone.size.x <= 0 or zone.size.y <= 0:
+		return false
+	var zone_rect := Rect2(
+		Vector2(zone.position * RoomFootprint.SUBCELLS_PER_MAP_CELL),
+		Vector2(zone.size * RoomFootprint.SUBCELLS_PER_MAP_CELL)
+	)
+	return room_rect.intersects(zone_rect)
 
 
 func are_all_rooms_clear(document: DungeonMapGraphDocument) -> bool:

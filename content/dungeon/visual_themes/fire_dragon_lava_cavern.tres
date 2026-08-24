@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="DungeonVisualThemeDefinition" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://features/dungeon/presentation/visuals/dungeon_visual_theme_definition.gd" id="1_theme"]
+[ext_resource type="Texture2D" path="res://assets/dungeon/visual_themes/fire_dragon_lava_cavern/background_v2.png" id="2_background"]
+[ext_resource type="Texture2D" path="res://assets/dungeon/visual_themes/fire_dragon_lava_cavern/path_segment_v2.png" id="3_path"]
+[ext_resource type="Texture2D" path="res://assets/dungeon/visual_themes/fire_dragon_lava_cavern/path_junction_v2.png" id="4_junction"]
+[ext_resource type="Texture2D" path="res://assets/dungeon/visual_themes/fire_dragon_lava_cavern/room_v2.png" id="5_room"]
+[ext_resource type="Texture2D" path="res://assets/dungeon/visual_themes/fire_dragon_lava_cavern/facility.png" id="6_facility"]
+[ext_resource type="Texture2D" path="res://assets/dungeon/visual_themes/fire_dragon_lava_cavern/nest.png" id="7_nest"]
+
+[resource]
+script = ExtResource("1_theme")
+_theme_id = &"dungeon_theme.fire_dragon_lava_cavern"
+_display_name_key = &"DUNGEON_THEME_FIRE_DRAGON_LAVA_CAVERN_NAME"
+_background_texture = ExtResource("2_background")
+_path_segment_texture = ExtResource("3_path")
+_path_junction_texture = ExtResource("4_junction")
+_room_texture = ExtResource("5_room")
+_facility_texture = ExtResource("6_facility")
+_nest_texture = ExtResource("7_nest")
+_background_tint = Color(0.82, 0.8, 0.8, 1)
+_background_tiled = true
+_path_tint = Color(1, 1, 1, 1)
+_path_width_ratio = 0.46
+_path_texture_vertical_crop_ratio = 0.16
+_path_shadow_color = Color(0.015, 0.01, 0.008, 0.82)
+_path_shadow_width_ratio = 1.28
+_path_junction_scale = 1.38
+_path_readability_color = Color(0, 0, 0, 0)
+_path_readability_width_ratio = 0.0
+_room_tint = Color(1, 1, 1, 1)
+_facility_tint = Color(0.8, 0.68, 0.68, 1)
+_ambient_overlay = Color(0.08, 0.01, 0.0, 0.12)
+_uses_excavation_renderer = true
+_excavation_corridor_width_ratio = 1.0
+_excavation_wall_height_ratio = 0.18
+_excavation_projection_direction = Vector2(-1, 1)
+_excavation_floor_color = Color(0.34, 0.31, 0.28, 1)
+_excavation_wall_face_color = Color(0.12, 0.075, 0.055, 1)
+_excavation_side_wall_color = Color(0.22, 0.14, 0.09, 1)
+_excavation_lip_light_color = Color(0.52, 0.4, 0.31, 1)
+_excavation_lip_dark_color = Color(0.18, 0.09, 0.055, 1)
+_excavation_inner_shadow_color = Color(0.055, 0.03, 0.025, 1)
+_excavation_outer_shadow_color = Color(0.01, 0.005, 0.005, 0.75)
+_battle_excavation_depth_in_cells = 0.25
+_battle_terrain_color = Color(0.038, 0.033, 0.03, 1)
+_battle_grid_color = Color(0.095, 0.078, 0.065, 1)
+_battle_void_color = Color(0.008, 0.004, 0.003, 1)
+_battle_projection_horizontal_shear = -0.32

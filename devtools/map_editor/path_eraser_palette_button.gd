@@ -6,6 +6,7 @@ signal eraser_selected(selected: bool)
 
 func _ready() -> void:
 	toggle_mode = true
+	MapEditorPaletteStyle.apply(self)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pressed.connect(func() -> void: eraser_selected.emit(button_pressed))
 

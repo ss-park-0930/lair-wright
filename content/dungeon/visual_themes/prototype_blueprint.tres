@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DungeonVisualThemeDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://features/dungeon/presentation/visuals/dungeon_visual_theme_definition.gd" id="1_theme"]
+
+[resource]
+script = ExtResource("1_theme")
+_theme_id = &"dungeon_theme.prototype_blueprint"
+_display_name_key = &"DUNGEON_THEME_PROTOTYPE_BLUEPRINT_NAME"

@@ -14,6 +14,7 @@ const ERROR_ROOM_CLEARANCE_INVALID := &"graph_room_clearance_invalid"
 const ERROR_ROOM_ENTRANCE_REQUIRED := &"graph_room_entrance_required"
 const ERROR_ROOM_ENTRANCE_INVALID := &"graph_room_entrance_invalid"
 const ERROR_ROOM_ENTRANCE_PORT_DUPLICATED := &"graph_room_entrance_port_duplicated"
+const ERROR_ROOM_PASSAGE_LIMIT_EXCEEDED := &"graph_room_passage_limit_exceeded"
 const ERROR_FACILITY_OVERLAPS_PATH := &"graph_facility_overlaps_path"
 const ERROR_DEDICATED_FACILITY_ZONE_OUT_OF_BOUNDS := &"graph_dedicated_facility_zone_out_of_bounds"
 const ERROR_PATH_MARKER_DIRECTION_INVALID := &"graph_path_marker_direction_invalid"
@@ -23,6 +24,14 @@ const ERROR_HERO_GUARD_REQUIRED := &"graph_hero_guard_required"
 const ERROR_NEST_REQUIRED := &"graph_nest_required"
 const ERROR_HERO_GUARD_DUPLICATED := &"graph_hero_guard_duplicated"
 const ERROR_NEST_DUPLICATED := &"graph_nest_duplicated"
+const ERROR_TILE_BUFF_POSITION_OUT_OF_BOUNDS := &"graph_tile_buff_position_out_of_bounds"
+const ERROR_TILE_BUFF_POSITION_DUPLICATED := &"graph_tile_buff_position_duplicated"
+const ERROR_TILE_BUFF_SET_EMPTY := &"graph_tile_buff_set_empty"
+const ERROR_TILE_BUFF_ID_INVALID := &"graph_tile_buff_id_invalid"
+const ERROR_TILE_BUFF_TYPE_INVALID := &"graph_tile_buff_type_invalid"
+const ERROR_TILE_BUFF_DUPLICATED := &"graph_tile_buff_duplicated"
+const ERROR_TILE_BUFF_PALETTE_ID_INVALID := &"graph_tile_buff_palette_id_invalid"
+const ERROR_TILE_BUFF_PALETTE_ID_DUPLICATED := &"graph_tile_buff_palette_id_duplicated"
 const DIAGONAL_TRAVEL_COST := 1.41421356237
 const ROOM_ENTRANCE_TRAVEL_COST := 0.5
 const FACILITY_CONTACT_TRAVEL_COST := 0.5
@@ -33,6 +42,7 @@ var _path_marker_connection_policy: PathMarkerConnectionPolicy
 var _room_placement_clearance_policy: RoomPlacementClearancePolicy
 var _room_path_connection_policy: RoomPathConnectionPolicy
 var _room_adjacency_policy: RoomAdjacencyPolicy
+var _room_passage_limit_policy: RoomPassageLimitPolicy
 
 
 func _init(path_piece_catalog: PathPieceCatalog) -> void:
@@ -43,6 +53,7 @@ func _init(path_piece_catalog: PathPieceCatalog) -> void:
 	_room_placement_clearance_policy = RoomPlacementClearancePolicy.new(path_piece_catalog)
 	_room_path_connection_policy = RoomPathConnectionPolicy.new(path_piece_catalog)
 	_room_adjacency_policy = RoomAdjacencyPolicy.new(path_piece_catalog)
+	_room_passage_limit_policy = RoomPassageLimitPolicy.new(path_piece_catalog)
 
 
 ## Edges are always derived from reciprocal ports, never edited independently.
@@ -85,6 +96,8 @@ func validate(document: DungeonMapGraphDocument) -> DungeonMapGraphValidationRes
 	if document.display_name_key.is_empty():
 		_append_error(errors, ERROR_DISPLAY_NAME_KEY_REQUIRED)
 	_validate_nodes(document, errors, invalid_positions)
+	_validate_tile_buff_palette(document, errors)
+	_validate_tile_buffs(document, errors, invalid_positions)
 	_validate_dedicated_facility_zone(document, errors)
 
 	var placements: Array[PathPiecePlacementState] = []
@@ -147,6 +160,58 @@ func validate(document: DungeonMapGraphDocument) -> DungeonMapGraphValidationRes
 		invalid_positions
 	)
 	return DungeonMapGraphValidationResult.new(errors, invalid_positions)
+
+
+func _validate_tile_buffs(
+	document: DungeonMapGraphDocument,
+	errors: Array[StringName],
+	invalid_positions: Array[Vector2i]
+) -> void:
+	var positions: Array[Vector2i] = []
+	for tile_buff_set in document.tile_buff_sets:
+		var position := tile_buff_set.grid_position
+		if position.x < 0 or position.y < 0 \
+			or position.x >= document.grid_size.x \
+			or position.y >= document.grid_size.y:
+			_append_error(errors, ERROR_TILE_BUFF_POSITION_OUT_OF_BOUNDS)
+			_append_position(invalid_positions, position)
+		if position in positions:
+			_append_error(errors, ERROR_TILE_BUFF_POSITION_DUPLICATED)
+			_append_position(invalid_positions, position)
+		else:
+			positions.append(position)
+		if tile_buff_set.is_empty():
+			_append_error(errors, ERROR_TILE_BUFF_SET_EMPTY)
+			_append_position(invalid_positions, position)
+		for buff_index in range(tile_buff_set.buffs.size()):
+			var buff := tile_buff_set.buffs[buff_index]
+			if buff.buff_id.is_empty():
+				_append_error(errors, ERROR_TILE_BUFF_ID_INVALID)
+				_append_position(invalid_positions, position)
+			if not DungeonMapTileBuffType.is_valid(buff.buff_type):
+				_append_error(errors, ERROR_TILE_BUFF_TYPE_INVALID)
+				_append_position(invalid_positions, position)
+			for previous_index in range(buff_index):
+				var previous_buff := tile_buff_set.buffs[previous_index]
+				if previous_buff.buff_id == buff.buff_id \
+					and previous_buff.buff_type == buff.buff_type:
+					_append_error(errors, ERROR_TILE_BUFF_DUPLICATED)
+					_append_position(invalid_positions, position)
+					break
+
+
+func _validate_tile_buff_palette(
+	document: DungeonMapGraphDocument,
+	errors: Array[StringName]
+) -> void:
+	var visited_ids: Array[StringName] = []
+	for buff_id in document.tile_buff_palette_ids:
+		if buff_id.is_empty():
+			_append_error(errors, ERROR_TILE_BUFF_PALETTE_ID_INVALID)
+		elif buff_id in visited_ids:
+			_append_error(errors, ERROR_TILE_BUFF_PALETTE_ID_DUPLICATED)
+		else:
+			visited_ids.append(buff_id)
 
 
 func _validate_dedicated_facility_zone(
@@ -325,6 +390,9 @@ func _validate_room_clearance_and_entrances(
 			document,
 			room.id
 		)
+		if not _room_passage_limit_policy.is_within_limit(document, room):
+			_append_error(errors, ERROR_ROOM_PASSAGE_LIMIT_EXCEEDED)
+			_append_position(invalid_positions, room.grid_position)
 		if room.room_entrance_connections.is_empty() and adjacency_directions.is_empty():
 			_append_error(errors, ERROR_ROOM_ENTRANCE_REQUIRED)
 			_append_position(invalid_positions, room.grid_position)

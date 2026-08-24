@@ -8,6 +8,7 @@ var _capacity: int
 
 func _ready() -> void:
 	toggle_mode = true
+	MapEditorPaletteStyle.apply(self)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pressed.connect(_on_pressed)
 
@@ -33,7 +34,10 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 		return null
 	var preview := RoomPaletteButton.new()
 	preview.configure(_capacity, tooltip_text)
-	preview.custom_minimum_size = Vector2(56.0, 56.0)
+	var preview_size := Vector2(56.0, 56.0)
+	preview.custom_minimum_size = preview_size
+	preview.size = preview_size
+	preview.position = -preview_size * 0.5
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_drag_preview(preview)
 	return RoomTilePayload.new(_capacity)

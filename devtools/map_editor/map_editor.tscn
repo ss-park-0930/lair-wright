@@ -1,8 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bnk60wgx2esry"]
 
-[ext_resource type="Script" path="res://devtools/map_editor/map_editor.gd" id="1_editor"]
+[ext_resource type="Script" uid="uid://bmf0esena2sbw" path="res://devtools/map_editor/map_editor.gd" id="1_editor"]
 
-[node name="MapEditor" type="Control"]
+[node name="MapEditor" type="Control" unique_id=1175229217]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

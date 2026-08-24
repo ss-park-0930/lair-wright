@@ -8,6 +8,7 @@ var _kind: DungeonMapGraphNodeKind.Value = DungeonMapGraphNodeKind.Value.PATH
 
 func _ready() -> void:
 	toggle_mode = true
+	MapEditorPaletteStyle.apply(self)
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	pressed.connect(_on_pressed)
 
@@ -31,7 +32,10 @@ func _draw() -> void:
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	var preview := NodeKindPaletteButton.new()
 	preview.configure(_kind, tooltip_text)
-	preview.custom_minimum_size = Vector2(56.0, 56.0)
+	var preview_size := Vector2(56.0, 56.0)
+	preview.custom_minimum_size = preview_size
+	preview.size = preview_size
+	preview.position = -preview_size * 0.5
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_drag_preview(preview)
 	return MapNodeKindPayload.new(_kind)

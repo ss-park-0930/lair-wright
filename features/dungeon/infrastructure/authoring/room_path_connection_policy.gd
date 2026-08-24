@@ -40,6 +40,27 @@ func get_connection_point(
 		+ Vector2(PathDirection.get_offset(port_direction))
 
 
+func get_authored_port_point(
+	room: DungeonMapGraphNodeDocument,
+	connection: RoomEntranceConnectionDocument
+) -> Vector2:
+	if connection != null and connection.port_subcell_position.x >= 0 \
+		and connection.port_subcell_position.y >= 0:
+		return Vector2(connection.port_subcell_position)
+	return get_port_point(room, connection.port_direction) if connection != null \
+		else Vector2(-1.0, -1.0)
+
+
+func get_authored_connection_point(
+	room: DungeonMapGraphNodeDocument,
+	connection: RoomEntranceConnectionDocument
+) -> Vector2:
+	if connection == null:
+		return Vector2(-1.0, -1.0)
+	return get_authored_port_point(room, connection) \
+		+ Vector2(PathDirection.get_offset(connection.port_direction))
+
+
 func can_connect(
 	document: DungeonMapGraphDocument,
 	room: DungeonMapGraphNodeDocument,
@@ -70,10 +91,8 @@ func is_connection_valid(
 	var path_node := document.get_node_by_id(connection.path_node_id)
 	if path_node == null or not DungeonMapGraphNodeKind.is_path_node(path_node.kind):
 		return false
-	return _path_contains_point(
-		path_node,
-		get_connection_point(room, connection.port_direction)
-	)
+	return _path_contains_point(path_node, get_authored_connection_point(room, connection)) \
+		or _path_contains_point(path_node, get_authored_port_point(room, connection))
 
 
 func get_terminal_port(
@@ -85,8 +104,8 @@ func get_terminal_port(
 		return Vector3i(-1, -1, 0)
 	var path_node := document.get_node_by_id(connection.path_node_id)
 	var center := get_path_center(path_node)
-	var connection_point := get_connection_point(room, connection.port_direction)
-	var port_point := get_port_point(room, connection.port_direction)
+	var connection_point := get_authored_connection_point(room, connection)
+	var port_point := get_authored_port_point(room, connection)
 	for direction in PathDirection.get_all_values():
 		var path_end := center + Vector2(PathDirection.get_offset(direction))
 		if path_end.is_equal_approx(connection_point) \

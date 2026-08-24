@@ -2,11 +2,13 @@ class_name RoomPathContactPolicy
 extends RefCounted
 
 var _room_path_connection_policy: RoomPathConnectionPolicy
+var _room_passage_limit_policy: RoomPassageLimitPolicy
 
 
 func _init(path_piece_catalog: PathPieceCatalog) -> void:
 	assert(path_piece_catalog != null, "path piece catalog is required")
 	_room_path_connection_policy = RoomPathConnectionPolicy.new(path_piece_catalog)
+	_room_passage_limit_policy = RoomPassageLimitPolicy.new(path_piece_catalog)
 
 
 ## Reconciles a changed path with every geometrically touched room port.
@@ -42,6 +44,12 @@ func reconcile_path_room_contacts(
 				room.room_entrance_connections.remove_at(index)
 		for direction in PathDirection.get_all_values():
 			if not _room_path_connection_policy.has_room_facing_arm(path_node, direction):
+				continue
+			if not _room_passage_limit_policy.can_add_passage(
+				document,
+				room,
+				direction
+			):
 				continue
 			if not _room_path_connection_policy.can_connect(
 				document,

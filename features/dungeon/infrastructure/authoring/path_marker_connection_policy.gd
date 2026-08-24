@@ -82,6 +82,26 @@ func connect_markers_to_added_path(
 			connect_to_existing_path(document, marker)
 
 
+## Removes only the path arm owned by an off-path terminal marker.
+## A marker placed over a path is an overlay, so removing it must preserve that path.
+func disconnect_for_marker_removal(
+	document: DungeonMapGraphDocument,
+	marker: DungeonMapGraphNodeDocument
+) -> void:
+	if is_marker_over_path(document, marker):
+		return
+	disconnect_from_path(document, marker)
+
+
+func is_marker_over_path(
+	document: DungeonMapGraphDocument,
+	marker: DungeonMapGraphNodeDocument
+) -> bool:
+	return document != null and marker != null \
+		and DungeonMapGraphNodeKind.is_path_marker(marker.kind) \
+		and document.get_path_node_at(marker.grid_position) != null
+
+
 func disconnect_from_path(
 	document: DungeonMapGraphDocument,
 	marker: DungeonMapGraphNodeDocument

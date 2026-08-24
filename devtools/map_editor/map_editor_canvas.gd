@@ -5,7 +5,11 @@ signal cell_pressed(grid_position: Vector2i, subcell_position: Vector2i, erase: 
 signal path_piece_dropped(grid_position: Vector2i, piece_id: StringName)
 signal room_dropped(grid_position: Vector2i, subcell_position: Vector2i, capacity: int)
 signal node_kind_dropped(grid_position: Vector2i, kind: DungeonMapGraphNodeKind.Value)
-signal tiles_move_requested(source_positions: Array[Vector2i], delta: Vector2i)
+signal node_erase_requested(node_id: StringName)
+signal tile_buff_stroke_started(grid_position: Vector2i, removes: bool)
+signal tile_buff_stroke_extended(grid_position: Vector2i)
+signal tile_buff_stroke_ended
+signal tile_buff_cell_selected(grid_position: Vector2i)
 signal room_port_selected(room_id: StringName, port_direction: int)
 signal room_passage_remove_requested(room_id: StringName, port_direction: int)
 signal room_pair_passage_remove_requested(
@@ -24,10 +28,12 @@ const MIN_CELL_SIZE := 20.0
 const MAX_CELL_SIZE := 256.0
 const CELL_SUBDIVISIONS := 2
 const PATH_COLOR := Color("e8d29d")
+const ROOM_PLACEMENT_PREVIEW_ID := &"room_placement_preview"
 
 var _document: DungeonMapGraphDocument
 var _path_piece_catalog: PathPieceCatalog
 var _path_piece_auto_connector: PathPieceAutoConnector
+var _node_deletion_planner: MapNodeDeletionPlanner
 var _dangling_path_eraser: DanglingPathEraser
 var _facility_path_connection_policy: FacilityPathConnectionPolicy
 var _path_marker_connection_policy: PathMarkerConnectionPolicy
@@ -37,21 +43,35 @@ var _room_path_connection_policy: RoomPathConnectionPolicy
 var _room_adjacency_policy: RoomAdjacencyPolicy
 var _room_path_bridge_policy: RoomPathBridgePolicy
 var _room_path_contact_policy: RoomPathContactPolicy
+var _room_passage_limit_policy: RoomPassageLimitPolicy
 var _invalid_positions: Array[Vector2i] = []
 var _selected_positions: Array[Vector2i] = []
 var _cell_size := 30.0
-var _alt_drag_anchor := Vector2i(-1, -1)
 var _hovered_position := Vector2i(-1, -1)
 var _hovered_subcell_position := Vector2i(-1, -1)
+var _hovered_cursor_position := Vector2.ZERO
+var _hovered_room_anchor := Vector2i(-1, -1)
 var _preview_kind: DungeonMapGraphNodeKind.Value = DungeonMapGraphNodeKind.Value.PATH
 var _preview_piece_id := PrototypePathPieceCatalog.HORIZONTAL_ID
 var _preview_room_capacity := 0
+var _preview_node_eraser := false
 var _preview_path_eraser := false
 var _preview_visible := true
 var _marker_direction_selection_position := Vector2i(-1, -1)
 var _room_connection_room_id: StringName = &""
 var _room_connection_port_direction := 0
 var _temporary_selection_active := false
+var _tile_buff_editing_active := false
+var _tile_buff_selection_mode := false
+var _selected_tile_buff_position := Vector2i(-1, -1)
+var _tile_buff_visual_catalog: PrototypeTileBuffVisualCatalog
+var _hidden_tile_buff_ids: Array[StringName] = []
+var _tile_buffs_visible := true
+var _active_tile_buff_id: StringName = &""
+var _tile_buff_stroke_active := false
+var _tile_buff_stroke_last_position := Vector2i(-1, -1)
+var _tile_buff_stroke_removes := false
+var _tile_buff_remove_modifier_active := false
 
 
 func _ready() -> void:
@@ -69,29 +89,22 @@ func _draw() -> void:
 	if _document == null:
 		return
 	var canvas_size := Vector2(_document.grid_size) * _cell_size
-	draw_rect(Rect2(Vector2.ZERO, canvas_size), Color("28231d"))
+	var canvas_rect := Rect2(Vector2.ZERO, canvas_size)
+	draw_rect(canvas_rect, Color("28231d"))
 	_draw_dedicated_facility_zone()
-	for x in range(_document.grid_size.x + 1):
-		var line_x := float(x) * _cell_size
-		draw_line(Vector2(line_x, 0.0), Vector2(line_x, canvas_size.y), Color(0.32, 0.28, 0.22, 0.34), 1.0)
-	for y in range(_document.grid_size.y + 1):
-		var line_y := float(y) * _cell_size
-		draw_line(Vector2(0.0, line_y), Vector2(canvas_size.x, line_y), Color(0.32, 0.28, 0.22, 0.34), 1.0)
-	for x in range(_document.grid_size.x):
-		for y in range(_document.grid_size.y):
-			var cell_origin := Vector2(x, y) * _cell_size
-			_draw_cell_subdivision(cell_origin, Color(0.46, 0.41, 0.34, 0.42))
+	_draw_editor_grid(canvas_size)
 	for node in _document.nodes:
 		if node.kind != DungeonMapGraphNodeKind.Value.ROOM:
 			_draw_node(node)
-	_draw_room_path_connections()
-	_draw_room_adjacency_connections()
 	for node in _document.nodes:
 		if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
 			_draw_node(node)
+	_draw_room_path_connections()
+	_draw_room_adjacency_connections()
 	_draw_facility_path_connections()
+	_draw_tile_buffs()
+	_draw_tile_buff_brush_preview()
 	_draw_room_capacity_labels()
-	_draw_hover_preview()
 	_draw_room_connection_selection()
 	_draw_marker_direction_selection()
 	_draw_special_path_markers()
@@ -108,6 +121,19 @@ func _draw() -> void:
 				selected_node.room_subcell_position
 			)
 		draw_rect(selected_rect.grow(-2.0), Color("62a8e5"), false, 3.0)
+	if _selected_tile_buff_position != Vector2i(-1, -1):
+		var buff_selection_rect := Rect2(
+			Vector2(_selected_tile_buff_position) * _cell_size,
+			Vector2.ONE * _cell_size
+		)
+		draw_rect(buff_selection_rect.grow(-2.0), Color("55c8e8"), false, 3.0)
+	if _tile_buff_editing_active and _hovered_position != Vector2i(-1, -1):
+		var buff_hover_rect := Rect2(
+			Vector2(_hovered_position) * _cell_size,
+			Vector2.ONE * _cell_size
+		)
+		draw_rect(buff_hover_rect.grow(-4.0), Color(0.52, 0.9, 1.0, 0.72), false, 2.0)
+	_draw_hover_preview()
 
 
 func _draw_dedicated_facility_zone() -> void:
@@ -116,6 +142,169 @@ func _draw_dedicated_facility_zone() -> void:
 		return
 	draw_rect(zone_rect, Color(0.45, 0.32, 0.65, 0.16), true)
 	draw_rect(zone_rect.grow(-2.0), Color(0.64, 0.48, 0.86, 0.72), false, 2.0)
+
+
+func _draw_editor_grid(canvas_size: Vector2) -> void:
+	for x in range(_document.grid_size.x + 1):
+		var line_x := float(x) * _cell_size
+		draw_line(
+			Vector2(line_x, 0.0),
+			Vector2(line_x, canvas_size.y),
+			Color(0.32, 0.28, 0.22, 0.34),
+			1.0
+		)
+	for y in range(_document.grid_size.y + 1):
+		var line_y := float(y) * _cell_size
+		draw_line(
+			Vector2(0.0, line_y),
+			Vector2(canvas_size.x, line_y),
+			Color(0.32, 0.28, 0.22, 0.34),
+			1.0
+		)
+	for x in range(_document.grid_size.x):
+		for y in range(_document.grid_size.y):
+			var cell_origin := Vector2(x, y) * _cell_size
+			_draw_cell_subdivision(cell_origin, Color(0.46, 0.41, 0.34, 0.42))
+
+
+func _draw_tile_buffs() -> void:
+	if not _tile_buffs_visible \
+		or _document == null or _tile_buff_visual_catalog == null:
+		return
+	for tile_buff_set in _document.tile_buff_sets:
+		var base_rect := Rect2(
+			Vector2(tile_buff_set.grid_position) * _cell_size,
+			Vector2.ONE * _cell_size
+		)
+		var visible_buffs: Array[DungeonMapTileBuffDocument] = []
+		var visible_index := 0
+		for buff in tile_buff_set.buffs:
+			if buff.buff_id in _hidden_tile_buff_ids:
+				continue
+			visible_buffs.append(buff)
+			var definition := _tile_buff_visual_catalog.get_definition_or_fallback(
+				buff.buff_id,
+				buff.buff_type
+			)
+			var inset := minf(3.0 + float(visible_index) * 2.5, _cell_size * 0.28)
+			TileBuffPatternRenderer.draw_pattern(
+				self,
+				base_rect.grow(-inset),
+				definition,
+				_get_tile_buff_draw_alpha(buff.buff_id)
+			)
+			visible_index += 1
+		_draw_tile_buff_icons(base_rect, visible_buffs)
+
+
+func _draw_tile_buff_icons(
+	base_rect: Rect2,
+	visible_buffs: Array[DungeonMapTileBuffDocument]
+) -> void:
+	if visible_buffs.is_empty():
+		return
+	var column_count := 1
+	if visible_buffs.size() > 1 and visible_buffs.size() <= 4:
+		column_count = 2
+	elif visible_buffs.size() > 4:
+		column_count = 3
+	var row_count := ceili(float(visible_buffs.size()) / float(column_count))
+	var gap := maxf(1.0, _cell_size * 0.035)
+	var available_rect := base_rect.grow(-maxf(2.0, _cell_size * 0.08))
+	var icon_size := minf(
+		(available_rect.size.x - gap * float(column_count - 1)) / float(column_count),
+		(available_rect.size.y - gap * float(row_count - 1)) / float(row_count)
+	)
+	icon_size = minf(icon_size, maxf(10.0, _cell_size * 0.46))
+	for index in range(visible_buffs.size()):
+		var column := index % column_count
+		var row := index / column_count
+		var icon_rect := Rect2(
+			available_rect.position + Vector2(
+				float(column) * (icon_size + gap),
+				float(row) * (icon_size + gap)
+			),
+			Vector2.ONE * icon_size
+		)
+		var buff := visible_buffs[index]
+		TileBuffIconRenderer.draw_icon(
+			self,
+			icon_rect,
+			buff.buff_id,
+			buff.buff_type,
+			_get_tile_buff_draw_alpha(buff.buff_id)
+		)
+
+
+func _get_tile_buff_draw_alpha(buff_id: StringName) -> float:
+	if _active_tile_buff_id.is_empty() or buff_id == _active_tile_buff_id:
+		return 1.0
+	return 0.18
+
+
+func _draw_tile_buff_brush_preview() -> void:
+	if not _tile_buffs_visible \
+		or not _tile_buff_editing_active or _tile_buff_selection_mode \
+		or _active_tile_buff_id.is_empty() \
+		or _hovered_position == Vector2i(-1, -1) \
+		or _tile_buff_visual_catalog == null:
+		return
+	var preview_rect := Rect2(
+		Vector2(_hovered_position) * _cell_size,
+		Vector2.ONE * _cell_size
+	).grow(-4.0)
+	var existing_set := _document.get_tile_buff_set_at(_hovered_position)
+	var removes_existing := false
+	if existing_set != null:
+		for buff in existing_set.buffs:
+			if buff.buff_id == _active_tile_buff_id:
+				removes_existing = true
+				break
+	var previews_removal := _tile_buff_stroke_removes \
+		if _tile_buff_stroke_active else _tile_buff_remove_modifier_active
+	if previews_removal:
+		draw_rect(preview_rect, Color(0.95, 0.25, 0.22, 0.24), true)
+		draw_rect(preview_rect, Color(1.0, 0.38, 0.34, 0.92), false, 3.0)
+		if removes_existing:
+			draw_line(preview_rect.position, preview_rect.end, Color(1.0, 0.5, 0.46, 0.9), 3.0, true)
+			draw_line(
+				Vector2(preview_rect.end.x, preview_rect.position.y),
+				Vector2(preview_rect.position.x, preview_rect.end.y),
+				Color(1.0, 0.5, 0.46, 0.9),
+				3.0,
+				true
+			)
+		return
+	var definition := _get_active_tile_buff_visual_definition()
+	if definition == null:
+		return
+	draw_rect(preview_rect, Color(0.25, 0.78, 0.92, 0.16), true)
+	TileBuffPatternRenderer.draw_pattern(self, preview_rect, definition, 0.4)
+	var icon_size := minf(preview_rect.size.x, preview_rect.size.y) * 0.52
+	TileBuffIconRenderer.draw_icon(
+		self,
+		Rect2(
+			preview_rect.get_center() - Vector2.ONE * icon_size * 0.5,
+			Vector2.ONE * icon_size
+		),
+		definition.buff_id,
+		definition.buff_type,
+		0.82
+	)
+
+
+func _get_active_tile_buff_visual_definition() -> TileBuffVisualDefinition:
+	var definition := _tile_buff_visual_catalog.get_definition(_active_tile_buff_id)
+	if definition != null:
+		return definition
+	var buff_type := DungeonMapTileBuffType.Value.ALLY_BENEFICIAL
+	var authored := TileBuffAuthoringDefinition.from_buff_id(_active_tile_buff_id)
+	if authored != null:
+		buff_type = authored.buff_type
+	return _tile_buff_visual_catalog.get_definition_or_fallback(
+		_active_tile_buff_id,
+		buff_type
+	)
 
 
 func _get_dedicated_facility_zone_rect() -> Rect2:
@@ -130,20 +319,34 @@ func _get_dedicated_facility_zone_rect() -> Rect2:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var motion_event := event as InputEventMouseMotion
+		_set_tile_buff_remove_modifier_active(motion_event.ctrl_pressed)
 		mouse_default_cursor_shape = _resolve_modifier_cursor_shape(
 			motion_event.alt_pressed,
 			motion_event.shift_pressed,
 			motion_event.ctrl_pressed
 		)
 		var next_hovered := _get_placement_grid_position(motion_event.position)
-		var next_hovered_subcell := _get_subcell_position(motion_event.position)
 		_hovered_position = next_hovered if _is_in_grid(next_hovered) else Vector2i(-1, -1)
-		_hovered_subcell_position = next_hovered_subcell \
-			if _is_in_subgrid(next_hovered_subcell) else Vector2i(-1, -1)
+		_hovered_subcell_position = _get_subcell_position(motion_event.position) \
+			if _hovered_position != Vector2i(-1, -1) else Vector2i(-1, -1)
+		_hovered_cursor_position = motion_event.position
+		_hovered_room_anchor = _get_centered_room_anchor(
+			motion_event.position,
+			_preview_room_capacity
+		)
+		if _tile_buff_editing_active and _tile_buff_stroke_active \
+			and motion_event.button_mask & MOUSE_BUTTON_MASK_LEFT \
+			and _hovered_position != Vector2i(-1, -1):
+			_emit_tile_buff_stroke_segment(
+				_tile_buff_stroke_last_position,
+				_hovered_position
+			)
+			_tile_buff_stroke_last_position = _hovered_position
 		queue_redraw()
 		return
 	if event is InputEventMouseButton:
 		var mouse_event := event as InputEventMouseButton
+		_set_tile_buff_remove_modifier_active(mouse_event.ctrl_pressed)
 		mouse_default_cursor_shape = _resolve_modifier_cursor_shape(
 			mouse_event.alt_pressed,
 			mouse_event.shift_pressed,
@@ -155,23 +358,64 @@ func _gui_input(event: InputEvent) -> void:
 			_update_minimum_size()
 			accept_event()
 			return
+		if _tile_buff_editing_active and mouse_event.button_index == MOUSE_BUTTON_LEFT:
+			var buff_grid_position := _get_placement_grid_position(mouse_event.position)
+			if _tile_buff_selection_mode:
+				if mouse_event.pressed and _is_in_grid(buff_grid_position):
+					tile_buff_cell_selected.emit(buff_grid_position)
+				accept_event()
+				return
+			if mouse_event.pressed and _is_in_grid(buff_grid_position):
+				_tile_buff_stroke_active = true
+				_tile_buff_stroke_removes = mouse_event.ctrl_pressed
+				_tile_buff_stroke_last_position = buff_grid_position
+				tile_buff_stroke_started.emit(
+					buff_grid_position,
+					_tile_buff_stroke_removes
+				)
+			elif not mouse_event.pressed and _tile_buff_stroke_active:
+				_tile_buff_stroke_active = false
+				_tile_buff_stroke_removes = false
+				_tile_buff_stroke_last_position = Vector2i(-1, -1)
+				tile_buff_stroke_ended.emit()
+			accept_event()
+			return
 		if mouse_event.pressed and mouse_event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			var grid_position := _get_placement_grid_position(mouse_event.position)
 			var subcell_position := _get_subcell_position(mouse_event.position)
+			if _tile_buff_editing_active:
+				accept_event()
+				return
+			var room_anchor := _get_centered_room_anchor(
+				mouse_event.position,
+				_preview_room_capacity
+			)
+			var room_grid_position := Vector2i(
+				room_anchor / RoomFootprint.SUBCELLS_PER_MAP_CELL
+			)
 			if _is_in_grid(grid_position):
-				if mouse_event.button_index == MOUSE_BUTTON_RIGHT \
-					and not _room_connection_room_id.is_empty() \
-					and _is_path_node_center_hit(grid_position, mouse_event.position):
-					cell_pressed.emit(grid_position, subcell_position, true)
+				if mouse_event.button_index == MOUSE_BUTTON_LEFT \
+					and (_preview_node_eraser or mouse_event.ctrl_pressed):
+					var eraser_target := _get_node_eraser_target(
+						grid_position,
+						subcell_position
+					)
+					if eraser_target != null:
+						node_erase_requested.emit(eraser_target.id)
 					accept_event()
 					return
 				if mouse_event.button_index == MOUSE_BUTTON_RIGHT \
 					and _try_request_room_passage_removal(mouse_event.position):
 					accept_event()
 					return
+				if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+					if not _room_connection_room_id.is_empty() \
+						or _marker_direction_selection_position != Vector2i(-1, -1):
+						cell_pressed.emit(grid_position, subcell_position, true)
+					accept_event()
+					return
 				if mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.alt_pressed:
 					var interaction_position := _get_interaction_grid_position(mouse_event.position)
-					_prepare_alt_drag(interaction_position)
 					if _temporary_selection_active \
 						and (_document.get_room_node_at(interaction_position) != null \
 						or _document.get_path_marker_at(grid_position) != null):
@@ -213,9 +457,9 @@ func _gui_input(event: InputEvent) -> void:
 					and not _preview_path_eraser \
 					and _preview_kind == DungeonMapGraphNodeKind.Value.ROOM \
 					and not _can_place_room_at(
-						subcell_position,
+						room_anchor,
 						_preview_room_capacity,
-						[grid_position]
+						[room_grid_position]
 					):
 					return
 				if mouse_event.button_index == MOUSE_BUTTON_LEFT \
@@ -228,17 +472,31 @@ func _gui_input(event: InputEvent) -> void:
 					and DungeonMapGraphNodeKind.is_path_node(_preview_kind) \
 					and not _can_place_path_at(grid_position):
 					return
+				var is_room_placement := mouse_event.button_index == MOUSE_BUTTON_LEFT \
+					and not _preview_path_eraser \
+					and _preview_kind == DungeonMapGraphNodeKind.Value.ROOM
 				cell_pressed.emit(
-					grid_position,
-					subcell_position,
-					mouse_event.button_index == MOUSE_BUTTON_RIGHT
+					room_grid_position if is_room_placement else grid_position,
+					room_anchor if is_room_placement else subcell_position,
+					false
 				)
 				accept_event()
-		elif not mouse_event.pressed and mouse_event.button_index == MOUSE_BUTTON_LEFT:
-			_alt_drag_anchor = Vector2i(-1, -1)
+
+
+func _emit_tile_buff_stroke_segment(from: Vector2i, to: Vector2i) -> void:
+	if from == Vector2i(-1, -1) or from == to:
+		return
+	var delta := to - from
+	var steps := maxi(absi(delta.x), absi(delta.y))
+	for step in range(1, steps + 1):
+		var progress := float(step) / float(steps)
+		var position := Vector2i(Vector2(from).lerp(Vector2(to), progress).round())
+		if _is_in_grid(position):
+			tile_buff_stroke_extended.emit(position)
 
 
 func _update_modifier_cursor() -> void:
+	_set_tile_buff_remove_modifier_active(Input.is_key_pressed(KEY_CTRL))
 	mouse_default_cursor_shape = _resolve_modifier_cursor_shape(
 		Input.is_key_pressed(KEY_ALT),
 		Input.is_key_pressed(KEY_SHIFT),
@@ -251,41 +509,39 @@ func _resolve_modifier_cursor_shape(
 	_shift_pressed: bool,
 	ctrl_pressed: bool
 ) -> Control.CursorShape:
+	if _tile_buff_editing_active:
+		if _tile_buff_selection_mode:
+			return Control.CURSOR_ARROW
+		return Control.CURSOR_CROSS if ctrl_pressed else Control.CURSOR_POINTING_HAND
 	if alt_pressed:
 		return Control.CURSOR_ARROW
 	if ctrl_pressed:
-		return Control.CURSOR_VSIZE
+		return Control.CURSOR_CROSS
 	return Control.CURSOR_ARROW
 
 
-func _get_drag_data(_at_position: Vector2) -> Variant:
-	if _alt_drag_anchor == Vector2i(-1, -1) or _alt_drag_anchor not in _selected_positions:
-		return null
-	var payload := MapTileMovePayload.new(_selected_positions, _alt_drag_anchor)
-	set_drag_preview(create_move_preview(_selected_positions))
-	return payload
+func _set_tile_buff_remove_modifier_active(active: bool) -> void:
+	if _tile_buff_remove_modifier_active == active:
+		return
+	_tile_buff_remove_modifier_active = active
+	if _tile_buff_editing_active:
+		queue_redraw()
 
 
 func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
+	if _tile_buff_editing_active:
+		return false
 	var grid_position := Vector2i(at_position / _cell_size)
-	var subcell_position := _get_subcell_position(at_position)
-	if data is MapTileMovePayload:
-		var payload := data as MapTileMovePayload
-		if payload.get_source_positions().size() != 1:
-			return false
-		for source_node in _document.get_nodes_at(payload.get_source_positions()[0]):
-			if source_node.kind == DungeonMapGraphNodeKind.Value.ROOM:
-				return false
-		var delta := grid_position - payload.get_anchor_position()
-		for source_position in payload.get_source_positions():
-			if not _is_in_grid(source_position + delta):
-				return false
-		return delta != Vector2i.ZERO
 	if data is RoomTilePayload:
+		var room_capacity := (data as RoomTilePayload).get_capacity()
+		var room_anchor := _get_centered_room_anchor(at_position, room_capacity)
+		var room_grid_position := Vector2i(
+			room_anchor / RoomFootprint.SUBCELLS_PER_MAP_CELL
+		)
 		return _is_in_grid(grid_position) and _can_place_room_at(
-			subcell_position,
-			(data as RoomTilePayload).get_capacity(),
-			[grid_position]
+			room_anchor,
+			room_capacity,
+			[room_grid_position]
 		)
 	if data is MapNodeKindPayload:
 		var node_kind := (data as MapNodeKindPayload).get_kind()
@@ -303,19 +559,15 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 
 func _drop_data(at_position: Vector2, data: Variant) -> void:
 	var grid_position := Vector2i(at_position / _cell_size)
-	var subcell_position := _get_subcell_position(at_position)
 	if not _can_drop_data(at_position, data):
 		return
-	if data is MapTileMovePayload:
-		var payload := data as MapTileMovePayload
-		var delta := grid_position - payload.get_anchor_position()
-		tiles_move_requested.emit(payload.get_source_positions(), delta)
-		_alt_drag_anchor = Vector2i(-1, -1)
-	elif data is RoomTilePayload:
+	if data is RoomTilePayload:
+		var room_capacity := (data as RoomTilePayload).get_capacity()
+		var room_anchor := _get_centered_room_anchor(at_position, room_capacity)
 		room_dropped.emit(
-			grid_position,
-			subcell_position,
-			(data as RoomTilePayload).get_capacity()
+			Vector2i(room_anchor / RoomFootprint.SUBCELLS_PER_MAP_CELL),
+			room_anchor,
+			room_capacity
 		)
 	elif data is MapNodeKindPayload:
 		node_kind_dropped.emit(grid_position, (data as MapNodeKindPayload).get_kind())
@@ -327,6 +579,60 @@ func set_document(document: DungeonMapGraphDocument) -> void:
 	_document = document
 	_remove_missing_selections()
 	_update_minimum_size()
+	queue_redraw()
+
+
+## The selected theme is authored metadata; the editor intentionally stays schematic.
+func set_visual_theme(_theme: DungeonVisualThemeDefinition) -> void:
+	queue_redraw()
+
+
+func set_tile_buff_editing_active(active: bool) -> void:
+	if not active and _tile_buff_stroke_active:
+		_tile_buff_stroke_active = false
+		_tile_buff_stroke_removes = false
+		_tile_buff_stroke_last_position = Vector2i(-1, -1)
+		tile_buff_stroke_ended.emit()
+	_tile_buff_editing_active = active
+	if active:
+		clear_hover_preview()
+	_update_modifier_cursor()
+	queue_redraw()
+
+
+func set_selected_tile_buff_position(grid_position: Vector2i) -> void:
+	_selected_tile_buff_position = grid_position
+	queue_redraw()
+
+
+func set_tile_buff_visual_catalog(catalog: PrototypeTileBuffVisualCatalog) -> void:
+	_tile_buff_visual_catalog = catalog
+	queue_redraw()
+
+
+func set_hidden_tile_buff_ids(buff_ids: Array[StringName]) -> void:
+	_hidden_tile_buff_ids = buff_ids.duplicate()
+	queue_redraw()
+
+
+func set_tile_buffs_visible(visible_on_map: bool) -> void:
+	_tile_buffs_visible = visible_on_map
+	queue_redraw()
+
+
+func set_active_tile_buff_id(buff_id: StringName) -> void:
+	_active_tile_buff_id = buff_id
+	queue_redraw()
+
+
+func set_tile_buff_selection_mode(active: bool) -> void:
+	_tile_buff_selection_mode = active
+	if active and _tile_buff_stroke_active:
+		_tile_buff_stroke_active = false
+		_tile_buff_stroke_removes = false
+		_tile_buff_stroke_last_position = Vector2i(-1, -1)
+		tile_buff_stroke_ended.emit()
+	_update_modifier_cursor()
 	queue_redraw()
 
 
@@ -355,6 +661,8 @@ func set_path_piece_catalog(path_piece_catalog: PathPieceCatalog) -> void:
 	_path_piece_catalog = path_piece_catalog
 	_path_piece_auto_connector = PathPieceAutoConnector.new(path_piece_catalog) \
 		if path_piece_catalog != null else null
+	_node_deletion_planner = MapNodeDeletionPlanner.new(path_piece_catalog) \
+		if path_piece_catalog != null else null
 	_dangling_path_eraser = DanglingPathEraser.new(path_piece_catalog) \
 		if path_piece_catalog != null else null
 	_facility_path_connection_policy = FacilityPathConnectionPolicy.new(path_piece_catalog) \
@@ -373,6 +681,8 @@ func set_path_piece_catalog(path_piece_catalog: PathPieceCatalog) -> void:
 		if path_piece_catalog != null else null
 	_room_path_contact_policy = RoomPathContactPolicy.new(path_piece_catalog) \
 		if path_piece_catalog != null else null
+	_room_passage_limit_policy = RoomPassageLimitPolicy.new(path_piece_catalog) \
+		if path_piece_catalog != null else null
 	queue_redraw()
 
 
@@ -389,18 +699,30 @@ func set_hover_preview(
 	_preview_kind = kind
 	_preview_piece_id = piece_id
 	_preview_room_capacity = room_capacity
+	_hovered_room_anchor = _get_centered_room_anchor(get_local_mouse_position(), room_capacity)
+	_preview_node_eraser = false
 	_preview_path_eraser = false
 	_preview_visible = true
 	queue_redraw()
 
 
 func set_path_eraser_preview() -> void:
+	_preview_node_eraser = false
 	_preview_path_eraser = true
 	_preview_visible = true
 	queue_redraw()
 
 
+
+func set_node_eraser_preview() -> void:
+	_preview_node_eraser = true
+	_preview_path_eraser = false
+	_preview_visible = true
+	queue_redraw()
+
+
 func clear_hover_preview() -> void:
+	_preview_node_eraser = false
 	_preview_path_eraser = false
 	_preview_visible = false
 	queue_redraw()
@@ -452,6 +774,11 @@ func set_selected_positions(selected_positions: Array[Vector2i]) -> void:
 	queue_redraw()
 
 
+func clear_selection() -> void:
+	_selected_positions.clear()
+	queue_redraw()
+
+
 func set_temporary_selection_active(active: bool) -> void:
 	_temporary_selection_active = active
 
@@ -459,50 +786,6 @@ func set_temporary_selection_active(active: bool) -> void:
 func refresh_selection() -> void:
 	_remove_missing_selections()
 	queue_redraw()
-
-
-func create_move_preview(source_positions: Array[Vector2i]) -> MapEditorCanvas:
-	var preview_document := DungeonMapGraphDocument.new()
-	var existing_positions: Array[Vector2i] = []
-	for source_position in source_positions:
-		if _document != null and _document.get_node_at(source_position) != null:
-			existing_positions.append(source_position)
-	if existing_positions.is_empty():
-		preview_document.grid_size = Vector2i.ONE
-		var empty_preview := MapEditorCanvas.new()
-		empty_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		empty_preview.set_path_piece_catalog(_path_piece_catalog)
-		empty_preview.set_document(preview_document)
-		return empty_preview
-
-	var minimum_position := existing_positions[0]
-	var maximum_position := existing_positions[0]
-	for position in existing_positions:
-		minimum_position.x = mini(minimum_position.x, position.x)
-		minimum_position.y = mini(minimum_position.y, position.y)
-		maximum_position.x = maxi(maximum_position.x, position.x)
-		maximum_position.y = maxi(maximum_position.y, position.y)
-	var padding := Vector2i.ONE
-	preview_document.grid_size = maximum_position - minimum_position + Vector2i.ONE + padding * 2
-	var preview_positions: Array[Vector2i] = []
-	for source_position in existing_positions:
-		for source_node in _document.get_nodes_at(source_position):
-			var preview_node := source_node.duplicate_document()
-			preview_node.grid_position = source_position - minimum_position + padding
-			if preview_node.kind == DungeonMapGraphNodeKind.Value.ROOM:
-				var room_offset := (minimum_position - padding) \
-					* RoomFootprint.SUBCELLS_PER_MAP_CELL
-				preview_node.room_subcell_position -= room_offset
-			preview_document.nodes.append(preview_node)
-			if preview_node.grid_position not in preview_positions:
-				preview_positions.append(preview_node.grid_position)
-
-	var preview := MapEditorCanvas.new()
-	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	preview.set_path_piece_catalog(_path_piece_catalog)
-	preview.set_document(preview_document)
-	preview.set_selected_positions(preview_positions)
-	return preview
 
 
 func _draw_node(node: DungeonMapGraphNodeDocument) -> void:
@@ -514,7 +797,8 @@ func _draw_node(node: DungeonMapGraphNodeDocument) -> void:
 			and _facility_path_connection_policy.is_active(_document, node.grid_position)
 		var facility_color := Color("8b6fc2") if is_active else Color("756b58")
 		var marker_color := Color.WHITE if is_active else Color("d9b46c")
-		draw_rect(cell_rect.grow(-5.0), facility_color, true)
+		var facility_rect := cell_rect.grow(-5.0)
+		draw_rect(facility_rect, facility_color, true)
 		_draw_marker(center, "F", marker_color)
 		return
 	if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
@@ -629,6 +913,9 @@ func _draw_cell_subdivision(cell_origin: Vector2, color: Color) -> void:
 func _draw_hover_preview() -> void:
 	if not _preview_visible or _hovered_position == Vector2i(-1, -1) or _document == null:
 		return
+	if _preview_node_eraser:
+		_draw_node_eraser_preview()
+		return
 	if _preview_path_eraser:
 		_draw_path_eraser_preview()
 		return
@@ -650,15 +937,22 @@ func _draw_hover_preview() -> void:
 		_draw_marker(center, "F", marker_color)
 		return
 	if _preview_kind == DungeonMapGraphNodeKind.Value.ROOM:
-		var can_place := _can_place_room_at(
-			_hovered_subcell_position,
-			_preview_room_capacity,
-			[_hovered_position]
+		var room_preview_document := create_room_placement_preview_document(
+			_hovered_room_anchor,
+			_preview_room_capacity
 		)
+		var can_place := room_preview_document != null
+		if can_place:
+			_draw_path_document_delta(
+				room_preview_document,
+				true,
+				Vector2i(-1, -1)
+			)
+			_draw_room_placement_connection_previews(room_preview_document)
 		var room_rect := _get_room_rect(
-			_hovered_position,
+			Vector2i(_hovered_room_anchor / RoomFootprint.SUBCELLS_PER_MAP_CELL),
 			_preview_room_capacity,
-			_hovered_subcell_position
+			_hovered_room_anchor
 		)
 		var fill_color := Color(0.31, 0.64, 0.38, 0.62) \
 			if can_place else Color(0.78, 0.22, 0.2, 0.62)
@@ -717,6 +1011,63 @@ func _draw_path_eraser_preview() -> void:
 			_draw_path_preview_node(changed, Color(0.35, 0.82, 0.95, 0.72))
 
 
+func _draw_node_eraser_preview() -> void:
+	var target := _get_node_eraser_target(_hovered_position, _hovered_subcell_position)
+	_draw_eraser_icon(_hovered_cursor_position, 0.9 if target != null else 0.38)
+	if target == null or _node_deletion_planner == null:
+		return
+	var preview_document := _node_deletion_planner.create_document(_document, target.id)
+	if preview_document == null:
+		return
+	_draw_path_document_delta(preview_document, true, Vector2i(-1, -1))
+	_draw_deleted_node_preview(target)
+
+
+func _draw_deleted_node_preview(node: DungeonMapGraphNodeDocument) -> void:
+	var red := Color(0.95, 0.27, 0.24, 0.58)
+	if DungeonMapGraphNodeKind.is_path_node(node.kind):
+		return
+	if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+		var room_rect := _get_room_rect(
+			node.grid_position,
+			node.room_capacity,
+			node.room_subcell_position
+		)
+		draw_rect(room_rect, red, true)
+		draw_rect(room_rect, Color(1.0, 0.42, 0.38, 0.9), false, 3.0)
+		_draw_capacity(room_rect.get_center(), node.room_capacity, Color(1.0, 0.9, 0.84, 0.9))
+		return
+	var center := (Vector2(node.grid_position) + Vector2.ONE * 0.5) * _cell_size
+	if node.kind == DungeonMapGraphNodeKind.Value.FACILITY:
+		var rect := Rect2(
+			Vector2(node.grid_position) * _cell_size,
+			Vector2.ONE * _cell_size
+		)
+		draw_rect(rect.grow(-4.0), red, true)
+		_draw_marker(center, "F", Color(1.0, 0.9, 0.84, 0.9))
+		return
+	if DungeonMapGraphNodeKind.is_path_marker(node.kind) \
+		and not _path_marker_connection_policy.is_marker_over_path(_document, node) \
+		and PathDirection.is_valid(node.marker_connection_direction):
+		var connection_end := center \
+			+ Vector2(PathDirection.get_offset(node.marker_connection_direction)) \
+			* (_cell_size * 0.5)
+		draw_line(
+			center,
+			connection_end,
+			red,
+			maxf(7.0, _cell_size * 0.28),
+			true
+		)
+	match node.kind:
+		DungeonMapGraphNodeKind.Value.ENTRANCE:
+			_draw_marker(center, "E", red)
+		DungeonMapGraphNodeKind.Value.HERO_GUARD:
+			_draw_marker(center, "H", red)
+		DungeonMapGraphNodeKind.Value.NEST:
+			_draw_marker(center, "N", red)
+
+
 func _draw_removed_path_arms(
 	current: DungeonMapGraphNodeDocument,
 	changed: DungeonMapGraphNodeDocument
@@ -768,6 +1119,14 @@ func _draw_path_change_preview() -> void:
 		return
 	var is_clear := _room_placement_clearance_policy != null \
 		and _room_placement_clearance_policy.are_all_rooms_clear(preview_document)
+	_draw_path_document_delta(preview_document, is_clear, _hovered_position)
+
+
+func _draw_path_document_delta(
+	preview_document: DungeonMapGraphDocument,
+	is_clear: bool,
+	highlighted_position: Vector2i
+) -> void:
 	_draw_removed_room_path_connection_previews(preview_document)
 
 	var positions: Array[Vector2i] = []
@@ -778,7 +1137,7 @@ func _draw_path_change_preview() -> void:
 		var current := _document.get_path_node_at(position)
 		var changed := preview_document.get_path_node_at(position)
 		if _path_nodes_match(current, changed):
-			if position == _hovered_position and changed != null:
+			if position == highlighted_position and changed != null:
 				_draw_path_preview_node(
 					changed,
 					Color(0.35, 0.82, 0.95, 0.62) if is_clear \
@@ -788,11 +1147,58 @@ func _draw_path_change_preview() -> void:
 		if changed == null:
 			_draw_path_preview_node(current, Color(0.95, 0.27, 0.24, 0.5))
 		else:
+			_draw_removed_path_arms(current, changed)
 			var preview_color := (
 				Color(0.35, 0.82, 0.95, 0.72) \
-				if position == _hovered_position else Color(0.35, 0.82, 0.95, 0.52)
+				if position == highlighted_position else Color(0.35, 0.82, 0.95, 0.52)
 			) if is_clear else Color(0.95, 0.27, 0.24, 0.62)
 			_draw_path_preview_node(changed, preview_color)
+
+
+func _draw_room_placement_connection_previews(
+	preview_document: DungeonMapGraphDocument
+) -> void:
+	if _room_path_connection_policy == null or _room_adjacency_policy == null:
+		return
+	var preview_room := preview_document.get_node_by_id(ROOM_PLACEMENT_PREVIEW_ID)
+	if preview_room == null:
+		return
+	var preview_color := Color(0.35, 0.82, 0.95, 0.68)
+	for connection in preview_room.room_entrance_connections:
+		if not _room_path_connection_policy.is_connection_valid(
+			preview_document,
+			preview_room,
+			connection
+		):
+			continue
+		_draw_room_connection(
+			_room_path_connection_policy.get_authored_port_point(
+				preview_room,
+				connection
+			),
+			_room_path_connection_policy.get_authored_connection_point(
+				preview_room,
+				connection
+			),
+			preview_color
+		)
+	for adjacency in _room_adjacency_policy.get_connections(preview_document):
+		if adjacency.first_room_id != ROOM_PLACEMENT_PREVIEW_ID \
+			and adjacency.second_room_id != ROOM_PLACEMENT_PREVIEW_ID:
+			continue
+		var first_room := preview_document.get_node_by_id(adjacency.first_room_id)
+		var second_room := preview_document.get_node_by_id(adjacency.second_room_id)
+		_draw_room_connection(
+			_room_path_connection_policy.get_port_point(
+				first_room,
+				adjacency.first_port_direction
+			),
+			_room_path_connection_policy.get_port_point(
+				second_room,
+				adjacency.second_port_direction
+			),
+			preview_color
+		)
 
 
 func _draw_removed_room_path_connection_previews(
@@ -811,13 +1217,13 @@ func _draw_removed_room_path_connection_previews(
 		for current_connection in current_room.room_entrance_connections:
 			if _room_has_matching_connection(preview_room, current_connection):
 				continue
-			var start := _room_path_connection_policy.get_port_point(
+			var start := _room_path_connection_policy.get_authored_port_point(
 				current_room,
-				current_connection.port_direction
+				current_connection
 			) * subcell_size
-			var end := _room_path_connection_policy.get_connection_point(
+			var end := _room_path_connection_policy.get_authored_connection_point(
 				current_room,
-				current_connection.port_direction
+				current_connection
 			) * subcell_size
 			draw_line(start, end, Color(0.16, 0.14, 0.11, 0.94), path_width + 4.0, true)
 			draw_line(start, end, Color(0.95, 0.3, 0.27, 0.78), 2.0, true)
@@ -829,7 +1235,8 @@ func _room_has_matching_connection(
 ) -> bool:
 	for connection in room.room_entrance_connections:
 		if connection.port_direction == expected.port_direction \
-			and connection.path_node_id == expected.path_node_id:
+			and connection.path_node_id == expected.path_node_id \
+			and connection.port_subcell_position == expected.port_subcell_position:
 			return true
 	return false
 
@@ -871,6 +1278,21 @@ func create_path_change_preview_document(
 	return preview_document
 
 
+func create_room_placement_preview_document(
+	room_anchor: Vector2i,
+	room_capacity: int
+) -> DungeonMapGraphDocument:
+	if _document == null or _room_placement_planner == null:
+		return null
+	return _room_placement_planner.create_document(
+		_document,
+		Vector2i(room_anchor / RoomFootprint.SUBCELLS_PER_MAP_CELL),
+		room_anchor,
+		room_capacity,
+		ROOM_PLACEMENT_PREVIEW_ID
+	)
+
+
 func _draw_path_preview_node(node: DungeonMapGraphNodeDocument, color: Color) -> void:
 	if node == null:
 		return
@@ -910,14 +1332,9 @@ func _draw_room_path_connections() -> void:
 				connection
 			):
 				continue
-			var path_node := _document.get_node_by_id(connection.path_node_id)
-			_draw_room_connection(
-				_room_path_connection_policy.get_port_point(room, connection.port_direction),
-				_room_path_connection_policy.get_connection_point(
-					room,
-					connection.port_direction
-				),
-				PATH_COLOR
+			_draw_themed_room_connection(
+				_room_path_connection_policy.get_authored_port_point(room, connection),
+				_room_path_connection_policy.get_authored_connection_point(room, connection)
 			)
 
 
@@ -929,7 +1346,7 @@ func _draw_room_adjacency_connections() -> void:
 		var second_room := _document.get_node_by_id(connection.second_room_id)
 		if first_room == null or second_room == null:
 			continue
-		_draw_room_connection(
+		_draw_themed_room_connection(
 			_room_path_connection_policy.get_port_point(
 				first_room,
 				connection.first_port_direction
@@ -937,9 +1354,12 @@ func _draw_room_adjacency_connections() -> void:
 			_room_path_connection_policy.get_port_point(
 				second_room,
 				connection.second_port_direction
-			),
-			PATH_COLOR
+			)
 		)
+
+
+func _draw_themed_room_connection(port_point: Vector2, path_point: Vector2) -> void:
+	_draw_room_connection(port_point, path_point, PATH_COLOR)
 
 
 func _draw_room_connection(
@@ -975,13 +1395,13 @@ func _try_request_room_passage_removal(local_position: Vector2) -> bool:
 				connection
 			):
 				continue
-			var passage_start := _room_path_connection_policy.get_port_point(
+			var passage_start := _room_path_connection_policy.get_authored_port_point(
 				room,
-				connection.port_direction
+				connection
 			) * subcell_size
-			var passage_end := _room_path_connection_policy.get_connection_point(
+			var passage_end := _room_path_connection_policy.get_authored_connection_point(
 				room,
-				connection.port_direction
+				connection
 			) * subcell_size
 			if _get_point_segment_distance(
 				local_position,
@@ -1267,7 +1687,9 @@ func _can_place_path_at(grid_position: Vector2i) -> bool:
 	)
 	return preview != null \
 		and _room_placement_clearance_policy != null \
-		and _room_placement_clearance_policy.are_all_rooms_clear(preview)
+		and _room_placement_clearance_policy.are_all_rooms_clear(preview) \
+		and _room_passage_limit_policy != null \
+		and _room_passage_limit_policy.are_all_rooms_within_limit(preview)
 
 
 func _update_minimum_size() -> void:
@@ -1327,13 +1749,7 @@ func _can_place_room_at(
 			ignored_room_id = existing.id
 			break
 	if ignored_room_id.is_empty() and _room_placement_planner != null:
-		return _room_placement_planner.create_document(
-			_document,
-			Vector2i(room_anchor / RoomFootprint.SUBCELLS_PER_MAP_CELL),
-			room_anchor,
-			room_capacity,
-			&"room_placement_preview"
-		) != null
+		return create_room_placement_preview_document(room_anchor, room_capacity) != null
 	return _room_placement_clearance_policy.can_place(
 		_document,
 		room_anchor,
@@ -1365,27 +1781,60 @@ func _get_subcell_position(local_position: Vector2) -> Vector2i:
 	return Vector2i(local_position / subcell_size)
 
 
-func _is_path_node_center_hit(grid_position: Vector2i, local_position: Vector2) -> bool:
-	if _document == null or _document.get_path_node_at(grid_position) == null:
-		return false
-	var path_center := (Vector2(grid_position) + Vector2.ONE * 0.5) * _cell_size
-	return local_position.distance_to(path_center) <= maxf(5.0, _cell_size * 0.18)
+func _get_centered_room_anchor(local_position: Vector2, room_capacity: int) -> Vector2i:
+	if room_capacity not in PackedInt32Array([1, 3, 5]):
+		return _get_subcell_position(local_position)
+	var subcell_size := _cell_size / float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
+	var center_subcell := Vector2i(
+		roundi(local_position.x / subcell_size),
+		roundi(local_position.y / subcell_size)
+	)
+	var half_side := RoomFootprint.get_side_in_subcells(room_capacity) / 2
+	return center_subcell - Vector2i.ONE * half_side
 
 
-func _prepare_alt_drag(grid_position: Vector2i) -> void:
-	if _document == null or _document.get_node_at(grid_position) == null:
-		_alt_drag_anchor = Vector2i(-1, -1)
-		return
-	for node in _document.get_nodes_at(grid_position):
-		if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
-			_selected_positions = [grid_position]
-			_alt_drag_anchor = Vector2i(-1, -1)
-			queue_redraw()
-			return
-	if grid_position not in _selected_positions:
-		_selected_positions = [grid_position]
-	_alt_drag_anchor = grid_position
-	queue_redraw()
+func create_node_deletion_preview_document(
+	node_id: StringName
+) -> DungeonMapGraphDocument:
+	if _node_deletion_planner == null:
+		return null
+	return _node_deletion_planner.create_document(_document, node_id)
+
+
+func _get_node_eraser_target(
+	grid_position: Vector2i,
+	subcell_position: Vector2i
+) -> DungeonMapGraphNodeDocument:
+	if _document == null or not _is_in_grid(grid_position):
+		return null
+	for index in range(_document.nodes.size() - 1, -1, -1):
+		var room := _document.nodes[index]
+		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+			continue
+		var room_anchor := RoomFootprint.resolve_anchor_subcell(
+			room.grid_position,
+			room.room_subcell_position
+		)
+		if RoomFootprint.get_subcell_rect(room_anchor, room.room_capacity).has_point(
+			subcell_position
+		):
+			return room
+	# E/H/N markers are rendered over a path and must be erased before that path.
+	for index in range(_document.nodes.size() - 1, -1, -1):
+		var marker := _document.nodes[index]
+		if marker.grid_position == grid_position \
+			and DungeonMapGraphNodeKind.is_path_marker(marker.kind):
+			return marker
+	var path_node: DungeonMapGraphNodeDocument = null
+	for index in range(_document.nodes.size() - 1, -1, -1):
+		var node := _document.nodes[index]
+		if node.grid_position != grid_position:
+			continue
+		if DungeonMapGraphNodeKind.is_path_node(node.kind):
+			path_node = node
+		else:
+			return node
+	return path_node
 
 
 func _remove_missing_selections() -> void:
@@ -1400,6 +1849,7 @@ func _remove_missing_selections() -> void:
 func _on_mouse_exited() -> void:
 	_hovered_position = Vector2i(-1, -1)
 	_hovered_subcell_position = Vector2i(-1, -1)
+	_hovered_room_anchor = Vector2i(-1, -1)
 	queue_redraw()
 
 

@@ -136,6 +136,11 @@ A feature is complete when:
 
 Run `tools/run_map_editor.ps1` to open the release-excluded graph editor. The editor starts with a valid 24×15 map and supports:
 
+- separate path-authoring and tile-buff tabs without changing the existing path palette behavior;
+- typed map-cell buff sets containing several `DungeonMapTileBuffDocument` entries, each classified as beneficial or harmful to allies or enemies, plus a persisted per-map buff palette;
+- multi-select catalog addition, list-based brush selection, editor-only visibility toggles, and shared direction/line/color/border previews;
+- viewport-clamped buff dialogs and overflow-menu removal that clears the palette and all matching tiles as one undoable transaction;
+- click-and-drag tile-buff strokes that always add unless Ctrl was held at stroke start, with Ctrl strokes removing until release and one undo snapshot only when a stroke changes data;
 - a room-free default lattice with the entrance on the left and the hero guard immediately before the nest on the right;
 - path, entrance, hero-guard, nest, room, and facility nodes selected directly from one palette without a separate kind selector or placement mode;
 - one square, label-free node list containing a selection-and-edit tool, entrance, hero guard, nest, facility, 1/3/5 rooms, a disconnected-path eraser, and 42 directly placeable path pieces, including four fixed-orientation diagonal-to-cardinal junctions such as `>-`; the eight one-arm endpoint definitions remain load-compatible but are hidden from authoring;
@@ -158,17 +163,17 @@ Run `tools/run_map_editor.ps1` to open the release-excluded graph editor. The ed
 - `RoomPathContactPolicy` runs only for a newly placed, replaced, or moved path and creates typed entrances at every exactly touched free room port whose path piece has a room-facing arm before clearance validation; on replacement it compares the previous and next masks and removes a typed room entrance when its former room-facing arm disappears. Loading a document does not run this authoring action, so a passage the user explicitly removed stays removed;
 - after a port is chosen, its filled marker remains visible until the target is chosen; committed passages render before room fills so every path stays behind the room;
 - a room can be selected directly regardless of the active palette tool; cyan-outlined empty ports start passage addition, red-outlined ports are unavailable, clicking a filled-blue room-path port removes that stored passage, and a filled-blue derived room-room port is updated by moving or removing either room;
-- right-clicking a committed room-passage stroke removes only that typed entrance connection; elsewhere during room entrance selection it cancels only the current passage attempt or closes passage editing and always keeps the room; room deletion remains a separate action after passage editing has closed;
+- right-clicking a committed room-passage stroke removes only that typed entrance connection; elsewhere during room entrance selection it cancels only the current passage attempt or closes passage editing and always keeps the room; nodes are deleted only through the full-node eraser or Delete/Backspace selection action; when an E/H/N marker overlaps a path, deletion targets and removes the marker first without changing the underlying or adjacent path; deleting an off-path terminal marker also removes only the adjacent path arm owned by that marker;
 - paths render below rooms regardless of creation order, while committed room passages use the same beige stroke and width as ordinary paths; cyan and red markers are reserved for editing previews;
 - room-capacity labels render after entrance overlays and use a dark outline, keeping the number legible near cyan connectors;
 - entrance, hero-guard, and nest are path-piece-free marker nodes with one explicit eight-direction road connection; placing one opens passage editing, only adjacent cells containing a real path are valid cyan candidates, the current red direction can be clicked to disconnect it, and the short marker-to-boundary road renders above the path layer without creating an implicit path node;
-- path placement, deletion, and movement are rejected when they violate room clearance or invalidate a stored room entrance, except that an arm ending at the explicit port of its connected room is a valid clearance and terminal contact; rooms without at least one valid entrance fail document validation;
+- path placement is rejected when it violates room clearance or invalidates a stored room entrance, except that an arm ending at the explicit port of its connected room is a valid clearance and terminal contact; full-node erasure may leave an invalid draft for subsequent repair; rooms without at least one valid entrance fail document validation;
 - path-piece structural validation still checks bounds, reciprocal arms, dangling terminals, and marker contacts on the tile layout, while required entrance-to-guard-to-nest reachability runs on the rebuilt typed document graph so room-path and room-room edges are valid route segments; facilities are excluded as route intermediates;
 - facilities occupy path-free cells, may be placed while inactive, become active when at least one adjacent path port aims at the facility, and display valid contacts with cyan markers;
 - `DungeonMapGraphDocument.dedicated_facility_zone` stores the map-authored facility-only rectangle; the prototype uses the two leftmost columns, the canvas renders it below the grid, and facility definitions that require it call `FacilityPathConnectionPolicy.can_place_at(..., true)` while ordinary facilities remain unrestricted by the zone;
 - a non-empty dedicated facility zone must stay inside the map bounds and survives typed document duplication and resource save/load;
 - path hover preview derives auto-connection changes on a temporary document and shows the selected piece plus every changed neighbor translucently;
-- left-click places; the selection-and-edit tool reopens room or E/H/N passage editing; holding Alt temporarily shows and uses that tool without losing the previous palette selection and changes the cursor to the selection arrow, while Alt + drag moves one selected non-room node with a drag preview; room ports without an exact path-segment candidate are red and ignore input; room placement continues with a valid perimeter-port click and exact-path click; right-clicking a path while room-passage editing is active closes that editor and deletes the path, detaching both bridge ports before direct adjacency is derived again, while right-click elsewhere cancels only the passage attempt; right-click cancels a provisional marker, but changing palette tools keeps that unconnected marker on the map; Delete/Backspace deletes the selected node; Ctrl + mouse wheel zooms; and Ctrl + Z undoes; modifier input changes the canvas cursor to selection or zoom feedback;
+- left-click places; the selection-and-edit tool reopens room or E/H/N passage editing; holding Alt temporarily shows and uses that tool without losing the previous palette selection and changes the cursor to the selection arrow; authored nodes cannot be moved; room ports without an exact path-segment candidate are red and ignore input; room placement continues with a valid perimeter-port click and exact-path click; right-click never deletes a node and only removes an explicitly hit passage or cancels an in-progress passage/marker edit; the full-node eraser or holding Ctrl previews and deletes a node, with Ctrl release restoring the previous tool; changing palette tools keeps an unconnected marker on the map; Delete/Backspace deletes the selected node; Ctrl + mouse wheel zooms; and Ctrl + Z undoes; modifier input changes the canvas cursor to selection or eraser feedback;
 - the shortcut reference uses a smaller font inside its own fixed-height vertical scroll area, so it cannot expand into or beyond the node-list layout;
 - clicking the active palette item again clears the placement selection and hover preview; clicking another item switches selection normally;
 - select-then-left-click placement and direct palette-to-grid drag-and-drop placement;
@@ -176,14 +181,33 @@ Run `tools/run_map_editor.ps1` to open the release-excluded graph editor. The ed
 - a translucent map-cell preview of the selected path piece, room, or facility before placement;
 - a faint outer path grid with a dotted 2×2 room-placement subgrid; room hover and placement snap to the pointed quarter-cell;
 - single-node selection with no additive multi-selection;
-- Alt + drag movement for one non-room node; rooms must be deleted and placed again to change position;
-- Alt input takes priority over room-port editing without starting a room drag;
-- a drag preview that renders the selected movable node at its prospective position;
+- authored nodes cannot be moved and must be erased and placed again to change position;
+- Alt input takes priority over room-port editing and temporarily activates selection-and-edit;
 - automatic selection cleanup when selected tiles are deleted directly or as a side effect of an edit;
-- destination overwrite when a moved non-room node is dropped on an existing tile, with out-of-bounds moves rejected;
-- initial fit to the available editor width, right-click deletion, Ctrl + mouse-wheel zoom, and button or Ctrl+Z undo for map edits;
+- initial fit to the available editor width, full-node erasure, Ctrl + mouse-wheel zoom, and button or Ctrl+Z undo for map edits;
 - automatic edge rebuilding from reciprocal eight-direction connectors;
 - live disconnected-path, dangling-connector, and hero-bypass validation;
 - typed `.tres` save and load.
 
 The editor saves draft `DungeonMapGraphDocument` resources. Saving does not mean the map is valid. A map may enter production content only after `DungeonMapGraphBuilder.validate()` succeeds and the authoring document is compiled into an immutable runtime definition. Do not hand-edit graph edges; they are generated data.
+
+`DesignedDungeonMapCandidateFactory` creates the manually authored layout studies documented in `docs/MAP_LAYOUT_RESEARCH.md`. Run `tools/generate_designed_map_candidates.gd` headlessly to regenerate the validated resources under `content/dungeon/maps/candidates`; these files are map-editor candidates and are not added to the runtime stage catalog automatically.
+
+### Dungeon visual-theme assets
+
+- Store source PNGs under `assets/dungeon/visual_themes/<theme_name>/` and the typed theme Resource under `content/dungeon/visual_themes/`.
+- A theme folder follows the slots documented in `assets/dungeon/visual_themes/README.md`; omitted optional textures must use renderer fallbacks.
+- The visual-theme catalog discovers valid `.tres` definitions in the content directory; adding a set must not require a catalog code change.
+- Build and verify structural excavation before authoring theme images. An excavation-enabled theme configures corridor width, wall height, floor, lip, wall-face, inner-shadow, and outer-shadow colors; path and room images must not determine openings or connectivity.
+- Quarter-view themes keep graph and pointer coordinates orthogonal. Configure a nonzero screen-space projection direction; wall height controls the extrusion distance. Draw rear shadow and floor before occupants, draw the front wall after occupants, and keep authoring overlays above every structural pass.
+- Do not run excavation-mask rasterization in the map editor. The editor is a topology tool and must use direction-accurate primitive strokes and flat room footprints; it authors `visual_theme_id` without previewing battle-only depth or texture layers.
+- Generate the quarter-view battle preview only from its explicit toolbar action. Use a document snapshot, project the floor by the theme's configured shallow wall depth, and never refresh the preview from hover, placement, deletion, or undo callbacks.
+- Keep the battle projection's horizontal shear in the visual-theme definition. Its X basis stays horizontal so the top and bottom edges remain parallel; only the left and right edges lean. Do not shear graph, pointer, pathfinding, or combat coordinates.
+- Render structural wall, lip, and floor masks above their display resolution and downsample with a high-quality filter. Preserve separate bevel, wall-gradient, mortar, and floor-edge passes so theme art can replace or overlay each material without changing topology.
+- Author battle corridors wide enough to carry readable unit sprites. Wall depth and corridor width are independent theme parameters; prefer a large source render with shallow walls, then scale the composed battle view down for the active camera.
+- Integrate new battle sprites with dungeon projection in an independent `devtools` scene before replacing production battle visuals. Reuse `DungeonMapDefinition` routes and the battle-preview renderer; presentation demos must not alter combat timing, damage, targeting, or `main.tscn`.
+- The geometry builder must use the same path definitions and room-connection policies as validation. Rasterize each path arm only from its center to its own cell boundary, then union adjacent arms, room footprints, explicit room passages, and derived room adjacency before deriving walls from the final boundary.
+- Treat path-segment and junction textures as legacy fallback slots. New excavation themes may overlay floor, wall, and decoration textures only after the structural mask is complete, and an overlay must never visually open a direction absent from the graph.
+- Author assets as orthographic top-down images without embedded player-facing text. Transparent modular sprites must preserve alpha.
+- Keep map topology and gameplay metadata out of image filenames and pixels. The graph document stores only `visual_theme_id`.
+- Register a new theme through `DungeonVisualThemeCatalog`, add both English and Korean display-name keys, and cover catalog loading with the dungeon authoring test.

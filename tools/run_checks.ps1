@@ -52,6 +52,10 @@ Invoke-GodotCheck -Label "Enemy route assignment" -Arguments @(
     "--headless", "--path", $projectRoot,
     "--script", "res://tests/battle/enemy_route_assignment_test.gd"
 )
+Invoke-GodotCheck -Label "Thornback crawler map test" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/thornback_crawler_map_test.gd"
+)
 Invoke-GodotCheck -Label "Prototype smoke" -Arguments @(
     "--headless", "--path", $projectRoot,
     "--script", "res://tests/smoke_test.gd"
