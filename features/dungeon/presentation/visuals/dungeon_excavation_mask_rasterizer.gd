@@ -1,6 +1,7 @@
 class_name DungeonExcavationMaskRasterizer
 extends RefCounted
 
+const ROOM_CORNER_RADIUS_IN_CELLS := 0.14
 
 func rasterize(
 	geometry: DungeonExcavationGeometry,
@@ -28,13 +29,29 @@ func _rasterize_room(
 	room: Rect2,
 	resolution: int
 ) -> void:
-	var start_x := clampi(floori(room.position.x * resolution), 0, pixel_size.x)
-	var start_y := clampi(floori(room.position.y * resolution), 0, pixel_size.y)
-	var end_x := clampi(ceili(room.end.x * resolution), 0, pixel_size.x)
-	var end_y := clampi(ceili(room.end.y * resolution), 0, pixel_size.y)
+	var room_start := room.position * resolution
+	var room_end := room.end * resolution
+	var start_x := clampi(floori(room_start.x), 0, pixel_size.x)
+	var start_y := clampi(floori(room_start.y), 0, pixel_size.y)
+	var end_x := clampi(ceili(room_end.x), 0, pixel_size.x)
+	var end_y := clampi(ceili(room_end.y), 0, pixel_size.y)
+	var room_size := room_end - room_start
+	var corner_radius := minf(
+		float(resolution) * ROOM_CORNER_RADIUS_IN_CELLS,
+		minf(room_size.x, room_size.y) * 0.5
+	)
+	var inner_start := room_start + Vector2.ONE * corner_radius
+	var inner_end := room_end - Vector2.ONE * corner_radius
+	var radius_squared := corner_radius * corner_radius
 	for y in range(start_y, end_y):
 		for x in range(start_x, end_x):
-			pixels[y * pixel_size.x + x] = 255
+			var point := Vector2(x + 0.5, y + 0.5)
+			var closest := Vector2(
+				clampf(point.x, inner_start.x, inner_end.x),
+				clampf(point.y, inner_start.y, inner_end.y)
+			)
+			if point.distance_squared_to(closest) <= radius_squared:
+				pixels[y * pixel_size.x + x] = 255
 
 
 func _rasterize_segment(

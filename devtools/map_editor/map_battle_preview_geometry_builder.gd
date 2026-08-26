@@ -64,9 +64,13 @@ func _append_room(
 		room.room_subcell_position
 	)
 	var side := RoomFootprint.get_side_in_subcells(room.room_capacity)
-	geometry.add_room(Rect2(
+	var logical_rect := Rect2(
 		Vector2(anchor) / float(RoomFootprint.SUBCELLS_PER_MAP_CELL),
 		Vector2.ONE * float(side) / float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
+	)
+	geometry.add_room(DungeonBattleRoomFootprint.create_visual_rect(
+		logical_rect,
+		geometry.get_map_size_in_cells()
 	))
 
 

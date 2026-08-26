@@ -30,5 +30,9 @@ func build(
 		)) / float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
 		var room_size := Vector2.ONE * side_in_cells
 		var center := Vector2(graph_nodes[node_index]) + Vector2.ONE * 0.5
-		geometry.add_room(Rect2(center - room_size * 0.5, room_size))
+		var logical_rect := Rect2(center - room_size * 0.5, room_size)
+		geometry.add_room(DungeonBattleRoomFootprint.create_visual_rect(
+			logical_rect,
+			definition.get_grid_size()
+		))
 	return geometry

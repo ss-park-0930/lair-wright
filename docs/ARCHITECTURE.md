@@ -193,18 +193,33 @@ the theme''s screen-space view direction. It returns separate rear-shadow, floor
 front-wall textures so battle actors can render between the floor and the near wall,
 while editor grids and selection feedback remain above all three structural layers.
 
-The map editor never invokes the excavation rasterizer or creates structural GPU
-textures. It uses a stable orthogonal schematic: plain background, grid, direction-
-accurate path strokes, room footprints, and marker circles. The selected visual-theme
-ID remains authored metadata for battle presentation. This separation keeps repeated
-placement, deletion, undo, and preview redraws independent of battle rendering cost.
+The interactive map-editor canvas never invokes the excavation rasterizer or creates
+structural GPU textures. It uses a stable orthogonal schematic: plain background,
+grid, direction-accurate path strokes, room footprints, and marker circles. The
+selected visual-theme ID remains authored metadata for battle presentation. This
+separation keeps repeated placement, deletion, undo, and schematic redraws independent
+of battle-rendering cost.
 The map editor exposes an explicit battle-preview action. That action snapshots the
-current document, converts it through MapBattlePreviewGeometryBuilder, and invokes
-DungeonQuarterViewExcavationRenderer once. The renderer uses an orthographic
-quarter-view projection, keeps the unexcavated terrain on the upper plane, and lowers
-the traversable floor by one projected map cell. Entrance, hero-guard, nest, and room
-capacity markers are presentation overlays and do not alter the excavation mask.
-Closing or leaving the preview does not attach the renderer to editor redraws.
+current document and converts it through `MapBattlePreviewGeometryBuilder`. A stable
+signature over the resulting geometry and all shader-visible theme settings identifies
+an entry in a bounded least-recently-used render cache. On a cache miss, a worker
+thread rasterizes only the binary excavation mask; it never creates Godot rendering
+resources. The main thread uploads the completed mask once and
+`DungeonQuarterViewGpuExcavationRenderer` derives terrain, grid, floor, lip, and wall
+colors in a canvas-item shader. This avoids GDScript per-pixel composition, repeated
+whole-mask boundary scans, and synchronous popup blocking while retaining the existing
+48-pixel source-cell resolution. The popup displays localized loading feedback until
+the worker result is ready.
+`DungeonBattleRoomFootprint` is a presentation-only adapter: it preserves every room's
+authored center and runtime footprint while giving a one-unit room a minimum 1.5-cell
+battle excavation silhouette. The mask rasterizer rounds room corners, and the GPU
+wall pass bevels isolated boundary endpoints. Neither adjustment changes graph
+connectivity, pathfinding coordinates, room capacity, or combat occupancy.
+The renderer uses an orthographic quarter-view projection, keeps the unexcavated
+terrain on the upper plane, and lowers the traversable floor. Entrance, hero-guard,
+nest, and room-capacity markers are presentation overlays and do not alter the mask.
+Closing the preview does not attach rendering to editor redraws; reopening an unchanged
+document and theme reuses the cached GPU result.
 Each visual theme may tune the screen-space horizontal shear without changing map or
 combat coordinates. Wide maps use this presentation-only angle to keep their long
 axis close to horizontal and use more of the available viewport width.

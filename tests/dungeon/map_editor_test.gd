@@ -35,6 +35,7 @@ func run_tests() -> void:
 	_test_tile_buff_visual_catalog_distinguishes_buff_patterns()
 	_test_visual_theme_catalog_loads_fire_dragon_assets()
 	_test_excavation_mask_uses_only_authored_openings()
+	_test_battle_one_unit_room_has_distinct_rounded_footprint()
 	_test_quarter_view_excavation_splits_render_layers()
 	_test_battle_preview_renders_wide_shallow_oblique_view()
 	_test_designed_map_candidates_are_valid_and_non_linear()
@@ -1535,6 +1536,53 @@ func _test_excavation_mask_uses_only_authored_openings() -> void:
 	)
 
 
+
+
+func _test_battle_one_unit_room_has_distinct_rounded_footprint() -> void:
+	var document := DungeonMapGraphDocument.new()
+	document.grid_size = Vector2i(5, 5)
+	var room := DungeonMapGraphNodeDocument.new()
+	room.id = &"one_unit_visual_room"
+	room.grid_position = Vector2i(2, 2)
+	room.kind = DungeonMapGraphNodeKind.Value.ROOM
+	room.room_capacity = 1
+	room.room_subcell_position = Vector2i(4, 4)
+	document.nodes.append(room)
+	var geometry := MapBattlePreviewGeometryBuilder.new(
+		PrototypePathPieceCatalog.new()
+	).build(document, 1.0)
+	var rooms := geometry.get_rooms()
+	_expect(rooms.size() == 1, "battle geometry omitted the one-unit room")
+	if rooms.size() != 1:
+		return
+	var visual_rect := rooms[0]
+	_expect(
+		visual_rect.size.is_equal_approx(Vector2.ONE * 1.5),
+		"one-unit battle room is not wider than a full-width corridor"
+	)
+	_expect(
+		visual_rect.get_center().is_equal_approx(Vector2(2.5, 2.5)),
+		"one-unit room visual expansion changed its authored center"
+	)
+	var resolution := 100
+	var mask := DungeonExcavationMaskRasterizer.new().rasterize(
+		geometry,
+		resolution
+	)
+	var corner := Vector2i(visual_rect.position * float(resolution))
+	var top_center := Vector2i(Vector2(
+		visual_rect.get_center().x,
+		visual_rect.position.y + 0.01
+	) * float(resolution))
+	_expect(
+		not mask.is_excavated(corner),
+		"battle room corner remained a sharp rectangular pixel"
+	)
+	_expect(
+		mask.is_excavated(top_center),
+		"rounded room mask removed the center of a room edge"
+	)
+
 func _test_quarter_view_excavation_splits_render_layers() -> void:
 	var theme := load(
 		"res://content/dungeon/visual_themes/fire_dragon_lava_cavern.tres"
@@ -1982,11 +2030,39 @@ func _test_editor_scene_opens_with_valid_default_map() -> void:
 		)
 		editor.call("_on_battle_preview_pressed")
 		var battle_preview_canvas := battle_preview_window.get_preview_canvas()
+		for _attempt in range(200):
+			if battle_preview_canvas != null \
+					and not battle_preview_canvas.is_loading():
+				break
+			await create_timer(0.01).timeout
+		var first_render := battle_preview_canvas.get_render_result() \
+			if battle_preview_canvas != null else null
 		_expect(
 			battle_preview_canvas != null \
-				and battle_preview_canvas.get_render_result() != null \
-				and battle_preview_canvas.get_render_result().is_valid(),
+				and first_render != null \
+				and first_render.is_valid(),
 			"battle-preview action did not render the current map"
+		)
+		_expect(
+			first_render is DungeonQuarterViewGpuRenderResult,
+			"battle preview did not use the GPU excavation renderer"
+		)
+		_expect(
+			first_render != null and first_render.get_pixels_per_cell() == 36,
+			"GPU optimization unexpectedly lowered the established preview resolution"
+		)
+		_expect(
+			battle_preview_canvas.get_cache_entry_count() == 1,
+			"completed battle preview was not cached"
+		)
+		battle_preview_window.hide()
+		editor.call("_on_battle_preview_pressed")
+		await process_frame
+		await process_frame
+		_expect(
+			not battle_preview_canvas.is_loading() \
+				and battle_preview_canvas.get_render_result() == first_render,
+			"unchanged battle preview did not reopen from its cache"
 		)
 		battle_preview_window.hide()
 	_expect(

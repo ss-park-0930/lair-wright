@@ -23,8 +23,9 @@ func show_preview(
 	theme: DungeonVisualThemeDefinition,
 	path_piece_catalog: PathPieceCatalog
 ) -> void:
-	_preview_canvas.configure(document, theme, path_piece_catalog)
+	_preview_canvas.show_loading()
 	popup_centered(Vector2i(1440, 840))
+	_preview_canvas.configure.call_deferred(document, theme, path_piece_catalog)
 
 
 func get_preview_canvas() -> MapBattlePreviewCanvas:

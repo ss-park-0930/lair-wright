@@ -4,10 +4,36 @@ extends Control
 const PREVIEW_PADDING := 20.0
 const MARKER_RADIUS := 18.0
 const ROOM_MARKER_RADIUS := 14.0
+const MAX_CACHE_ENTRIES := 6
+const LOADING_SPINNER_RADIUS := 24.0
 
 var _document: DungeonMapGraphDocument
 var _theme: DungeonVisualThemeDefinition
 var _render_result: DungeonQuarterViewRenderResult
+var _gpu_renderer := DungeonQuarterViewGpuExcavationRenderer.new()
+var _signature_builder := MapBattlePreviewSignatureBuilder.new()
+var _terrain_surface: MapBattlePreviewTerrainSurface
+var _render_thread: Thread
+var _active_request: MapBattlePreviewRenderRequest
+var _queued_request: MapBattlePreviewRenderRequest
+var _requested_signature: StringName = &""
+var _cache_signatures: Array[StringName] = []
+var _cache_results: Array[DungeonQuarterViewGpuRenderResult] = []
+var _loading := false
+var _loading_phase := 0.0
+
+
+func _ready() -> void:
+	_terrain_surface = MapBattlePreviewTerrainSurface.new()
+	_terrain_surface.name = "BattlePreviewTerrainSurface"
+	add_child(_terrain_surface)
+	resized.connect(_layout_terrain_surface)
+	set_process(false)
+
+
+func _exit_tree() -> void:
+	if _render_thread != null:
+		_render_thread.wait_to_finish()
 
 
 func configure(
@@ -18,34 +44,184 @@ func configure(
 	_document = document
 	_theme = theme
 	if document == null or theme == null or path_piece_catalog == null:
-		_render_result = null
-	else:
-		var geometry_builder := MapBattlePreviewGeometryBuilder.new(path_piece_catalog)
-		var geometry := geometry_builder.build(
-			document,
-			theme.get_excavation_corridor_width_ratio()
-		)
-		_render_result = DungeonQuarterViewExcavationRenderer.new().create_render(
-			geometry,
-			theme
-		)
+		_queued_request = null
+		_requested_signature = &""
+		_apply_render_result(null)
+		return
+	var geometry_builder := MapBattlePreviewGeometryBuilder.new(path_piece_catalog)
+	var geometry := geometry_builder.build(
+		document,
+		theme.get_excavation_corridor_width_ratio()
+	)
+	var signature := _signature_builder.build(geometry, theme)
+	_requested_signature = signature
+	var cached := _get_cached_render(signature)
+	if cached != null:
+		_queued_request = null
+		_apply_render_result(cached)
+		return
+	var request := MapBattlePreviewRenderRequest.new(signature, geometry, theme)
+	_loading = true
+	_render_result = null
+	if _terrain_surface != null:
+		_terrain_surface.configure(null)
+	if _render_thread != null:
+		_queued_request = request
+		set_process(true)
+		queue_redraw()
+		return
+	_start_request(request)
+
+
+func show_loading() -> void:
+	_loading = true
+	_render_result = null
+	if _terrain_surface != null:
+		_terrain_surface.configure(null)
+	set_process(true)
 	queue_redraw()
+
+
+func is_loading() -> bool:
+	return _loading
+
+
+func get_cache_entry_count() -> int:
+	return _cache_results.size()
 
 
 func get_render_result() -> DungeonQuarterViewRenderResult:
 	return _render_result
 
 
+func _process(delta: float) -> void:
+	if _loading:
+		_loading_phase = fmod(_loading_phase + delta * 3.6, TAU)
+		queue_redraw()
+	if _render_thread == null or _render_thread.is_alive():
+		return
+	var mask := _render_thread.wait_to_finish() as DungeonExcavationMask
+	_render_thread = null
+	var completed_request := _active_request
+	_active_request = null
+	if completed_request != null and mask != null:
+		var result := _gpu_renderer.create_render_from_mask(
+			mask,
+			completed_request.geometry,
+			completed_request.theme
+		)
+		_store_cached_render(completed_request.signature, result)
+		if completed_request.signature == _requested_signature:
+			_apply_render_result(result)
+	if _queued_request != null:
+		var next_request := _queued_request
+		_queued_request = null
+		if next_request.signature == _requested_signature:
+			var cached := _get_cached_render(next_request.signature)
+			if cached != null:
+				_apply_render_result(cached)
+			else:
+				_start_request(next_request)
+	if _render_thread == null and _queued_request == null:
+		if _render_result == null:
+			_loading = false
+			queue_redraw()
+		set_process(false)
+
+
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("0b0908"), true)
+	if _loading or _render_result == null or not _render_result.is_valid():
+		draw_rect(Rect2(Vector2.ZERO, size), Color("0b0908"), true)
+	if _loading:
+		_draw_loading_state()
+		return
 	if _render_result == null or not _render_result.is_valid():
 		_draw_centered_message(&"DEV_MAP_EDITOR_BATTLE_PREVIEW_UNAVAILABLE")
 		return
 	var render_rect := _get_render_rect()
-	draw_texture_rect(_render_result.get_texture(), render_rect, false)
+	if not _render_result is DungeonQuarterViewGpuRenderResult:
+		draw_texture_rect(_render_result.get_texture(), render_rect, false)
 	_draw_room_capacity_markers(render_rect)
 	_draw_map_markers(render_rect)
 	_draw_depth_legend()
+
+
+func _start_request(request: MapBattlePreviewRenderRequest) -> void:
+	_active_request = request
+	_render_thread = Thread.new()
+	var error := _render_thread.start(
+		_rasterize_geometry.bind(request.geometry)
+	)
+	if error != OK:
+		_render_thread = null
+		_active_request = null
+		_loading = false
+		queue_redraw()
+		set_process(false)
+		return
+	_loading = true
+	set_process(true)
+	queue_redraw()
+
+
+func _rasterize_geometry(
+	geometry: DungeonExcavationGeometry
+) -> DungeonExcavationMask:
+	return DungeonQuarterViewGpuExcavationRenderer.new().create_mask(geometry)
+
+
+func _apply_render_result(
+	render_result: DungeonQuarterViewGpuRenderResult
+) -> void:
+	_render_result = render_result
+	_loading = false
+	if _terrain_surface != null:
+		_terrain_surface.configure(render_result)
+	_layout_terrain_surface()
+	queue_redraw()
+	set_process(_render_thread != null)
+
+
+func _get_cached_render(
+	signature: StringName
+) -> DungeonQuarterViewGpuRenderResult:
+	var index := _cache_signatures.find(signature)
+	if index < 0:
+		return null
+	var result := _cache_results[index]
+	_cache_signatures.remove_at(index)
+	_cache_results.remove_at(index)
+	_cache_signatures.append(signature)
+	_cache_results.append(result)
+	return result
+
+
+func _store_cached_render(
+	signature: StringName,
+	render_result: DungeonQuarterViewGpuRenderResult
+) -> void:
+	if render_result == null or not render_result.is_valid():
+		return
+	var existing_index := _cache_signatures.find(signature)
+	if existing_index >= 0:
+		_cache_signatures.remove_at(existing_index)
+		_cache_results.remove_at(existing_index)
+	_cache_signatures.append(signature)
+	_cache_results.append(render_result)
+	while _cache_signatures.size() > MAX_CACHE_ENTRIES:
+		_cache_signatures.remove_at(0)
+		_cache_results.remove_at(0)
+
+
+func _layout_terrain_surface() -> void:
+	if _terrain_surface == null:
+		return
+	if _render_result == null or not _render_result.is_valid():
+		_terrain_surface.hide()
+		return
+	var render_rect := _get_render_rect()
+	_terrain_surface.position = render_rect.position
+	_terrain_surface.size = render_rect.size
 
 
 func _get_render_rect() -> Rect2:
@@ -57,6 +233,40 @@ func _get_render_rect() -> Rect2:
 	)
 	var draw_size := texture_size * maxf(0.01, scale_factor)
 	return Rect2((size - draw_size) * 0.5, draw_size)
+
+
+func _draw_loading_state() -> void:
+	var center := size * 0.5
+	var start_angle := _loading_phase
+	var end_angle := start_angle + PI * 1.45
+	draw_arc(
+		center - Vector2(0.0, 18.0),
+		LOADING_SPINNER_RADIUS,
+		start_angle,
+		end_angle,
+		32,
+		Color("d7b46a"),
+		5.0,
+		true
+	)
+	var text := tr(&"DEV_MAP_EDITOR_BATTLE_PREVIEW_LOADING")
+	var font := ThemeDB.fallback_font
+	var font_size := 18
+	var text_size := font.get_string_size(
+		text,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0,
+		font_size
+	)
+	draw_string(
+		font,
+		center + Vector2(-text_size.x * 0.5, 44.0),
+		text,
+		HORIZONTAL_ALIGNMENT_LEFT,
+		-1.0,
+		font_size,
+		Color("ddd1bf")
+	)
 
 
 func _draw_room_capacity_markers(render_rect: Rect2) -> void:

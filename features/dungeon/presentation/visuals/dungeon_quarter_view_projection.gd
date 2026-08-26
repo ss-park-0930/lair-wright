@@ -53,6 +53,10 @@ func get_image_size() -> Vector2i:
 	return _image_size
 
 
+func get_origin() -> Vector2:
+	return _origin
+
+
 func get_x_axis() -> Vector2:
 	return _basis_x
 

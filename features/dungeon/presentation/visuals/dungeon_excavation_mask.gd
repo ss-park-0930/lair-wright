@@ -24,6 +24,11 @@ func get_pixels_per_cell() -> int:
 	return _pixels_per_cell
 
 
+## Returns a copy suitable for creating a GPU mask texture on the main thread.
+func get_pixels_copy() -> PackedByteArray:
+	return _pixels.duplicate()
+
+
 func is_excavated(position: Vector2i) -> bool:
 	if position.x < 0 or position.y < 0 or position.x >= _size.x or position.y >= _size.y:
 		return false

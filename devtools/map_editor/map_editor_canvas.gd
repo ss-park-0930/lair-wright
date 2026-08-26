@@ -96,11 +96,11 @@ func _draw() -> void:
 	for node in _document.nodes:
 		if node.kind != DungeonMapGraphNodeKind.Value.ROOM:
 			_draw_node(node)
+	_draw_room_path_connections()
+	_draw_room_adjacency_connections()
 	for node in _document.nodes:
 		if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
 			_draw_node(node)
-	_draw_room_path_connections()
-	_draw_room_adjacency_connections()
 	_draw_facility_path_connections()
 	_draw_tile_buffs()
 	_draw_tile_buff_brush_preview()
