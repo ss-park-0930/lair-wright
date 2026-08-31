@@ -27,7 +27,8 @@ func can_place(
 	var current_room := document.get_node_by_id(ignored_room_id) \
 		if not ignored_room_id.is_empty() else null
 	for node in document.nodes:
-		if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+		if DungeonMapGraphNodeKind.is_room_node(node.kind) \
+			and RoomFootprint.is_valid_capacity(node.room_capacity):
 			if node.id == ignored_room_id:
 				continue
 			var existing_anchor := RoomFootprint.resolve_anchor_subcell(
@@ -92,8 +93,8 @@ func _overlaps_dedicated_facility_zone(
 
 func are_all_rooms_clear(document: DungeonMapGraphDocument) -> bool:
 	for room in document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM \
-			or room.room_capacity not in PackedInt32Array([1, 3, 5]):
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind) \
+			or not RoomFootprint.is_valid_capacity(room.room_capacity):
 			continue
 		var room_anchor := RoomFootprint.resolve_anchor_subcell(
 			room.grid_position,

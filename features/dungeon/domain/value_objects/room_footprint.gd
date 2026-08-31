@@ -5,6 +5,10 @@ const SUBCELLS_PER_MAP_CELL := 2
 const UNSET_SUBCELL_POSITION := Vector2i(-1, -1)
 
 
+static func is_valid_capacity(capacity: int) -> bool:
+	return capacity in PackedInt32Array([1, 3, 5])
+
+
 static func get_side_in_subcells(capacity: int) -> int:
 	match capacity:
 		1:

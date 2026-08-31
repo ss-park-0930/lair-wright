@@ -1,5 +1,9 @@
 extends Control
 
+const ENTRANCE_BOUNDARY_POLICY := preload(
+	"res://features/dungeon/infrastructure/authoring/entrance_boundary_policy.gd"
+)
+
 enum PaletteTool {
 	NODE,
 	NODE_ERASER,
@@ -36,6 +40,7 @@ var _room_adjacency_policy: RoomAdjacencyPolicy
 var _room_path_bridge_policy: RoomPathBridgePolicy
 var _room_path_contact_policy: RoomPathContactPolicy
 var _room_passage_limit_policy: RoomPassageLimitPolicy
+var _objective_room_placement_policy := ObjectiveRoomPlacementPolicy.new()
 var _document: DungeonMapGraphDocument
 var _canvas: MapEditorCanvas
 var _canvas_scroll: ScrollContainer
@@ -1168,7 +1173,7 @@ func _refresh_tile_buff_editor() -> void:
 	var selected_room := _document.get_node_by_id(_selected_buff_room_id)
 	if (not _selected_buff_room_id.is_empty() and selected_room == null) \
 		or (selected_room != null \
-			and selected_room.kind != DungeonMapGraphNodeKind.Value.ROOM):
+			and not DungeonMapGraphNodeKind.is_room_node(selected_room.kind)):
 		selected_room = null
 		_selected_buff_room_id = &""
 	var inspection_items: Array[TileBuffInspectionItem] = []
@@ -1343,6 +1348,7 @@ func _set_document(document: DungeonMapGraphDocument, clear_undo_history: bool =
 	_random_start_check.button_pressed = _document.allows_random_start
 	_refresh_tile_buff_list()
 	_refresh_tile_buff_editor()
+	_refresh_objective_palette_availability()
 	_validate_document()
 
 
@@ -1509,6 +1515,46 @@ func _apply_canvas_edit(
 	if selected_kind == DungeonMapGraphNodeKind.Value.FACILITY \
 		and not _facility_path_connection_policy.can_place_at(_document, grid_position):
 		return
+	if selected_kind == DungeonMapGraphNodeKind.Value.ENTRANCE \
+		and not ENTRANCE_BOUNDARY_POLICY.is_on_boundary(grid_position, _document.grid_size):
+		return
+	if DungeonMapGraphNodeKind.is_objective_room(selected_kind):
+		var existing_objective := _document.get_node_by_kind(selected_kind)
+		if existing_objective != null:
+			_begin_room_connection_selection(existing_objective, false)
+			return
+		var ignored_objective_id := existing_node.id \
+			if existing_node != null \
+				and DungeonMapGraphNodeKind.is_objective_room(existing_node.kind) \
+			else &""
+		if not _objective_room_placement_policy.can_place(
+			_document,
+			grid_position,
+			ignored_objective_id
+		):
+			return
+		var objective_anchor := DungeonObjectiveRoomFootprint.get_anchor_subcell(
+			grid_position
+		)
+		var objective_document := _room_placement_planner.create_document(
+			_document,
+			grid_position,
+			objective_anchor,
+			DungeonObjectiveRoomFootprint.CAPACITY,
+			_create_unique_node_id(grid_position),
+			selected_kind
+		)
+		if objective_document == null:
+			return
+		_push_undo_snapshot()
+		_set_document(objective_document, false)
+		_clear_buff_inspection_selection()
+		_selection_label.text = tr(&"DEV_MAP_EDITOR_SELECTED") % [
+			grid_position.x,
+			grid_position.y,
+		]
+		_sync_hover_preview()
+		return
 	if DungeonMapGraphNodeKind.is_path_node(selected_kind) \
 		and _document.get_facility_node_at(grid_position) != null:
 		return
@@ -1563,9 +1609,14 @@ func _apply_canvas_edit(
 	node.kind = selected_kind
 	node.path_piece_id = piece_id if DungeonMapGraphNodeKind.is_path_node(node.kind) else &""
 	node.marker_connection_direction = 0
-	node.room_capacity = _selected_room_capacity if node.kind == DungeonMapGraphNodeKind.Value.ROOM else 0
+	node.room_capacity = _selected_room_capacity \
+		if node.kind == DungeonMapGraphNodeKind.Value.ROOM \
+		else DungeonObjectiveRoomFootprint.CAPACITY \
+		if DungeonMapGraphNodeKind.is_objective_room(node.kind) else 0
 	node.room_subcell_position = room_subcell_position \
 		if node.kind == DungeonMapGraphNodeKind.Value.ROOM \
+		else DungeonObjectiveRoomFootprint.get_anchor_subcell(node.grid_position) \
+		if DungeonMapGraphNodeKind.is_objective_room(node.kind) \
 		else RoomFootprint.UNSET_SUBCELL_POSITION
 	if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
 		node.room_entrance_connections.clear()
@@ -1606,7 +1657,7 @@ func _delete_nodes(nodes: Array[DungeonMapGraphNodeDocument]) -> void:
 		return
 	var deleting_room_ids: Array[StringName] = []
 	for node in nodes:
-		if node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+		if DungeonMapGraphNodeKind.is_room_node(node.kind):
 			deleting_room_ids.append(node.id)
 	for node in nodes:
 		if DungeonMapGraphNodeKind.is_path_node(node.kind) \
@@ -1629,6 +1680,7 @@ func _delete_nodes(nodes: Array[DungeonMapGraphNodeDocument]) -> void:
 			or suppression.second_room_id in deleting_room_ids:
 			_document.room_passage_suppressions.remove_at(index)
 	_graph_builder.rebuild_edges(_document)
+	_refresh_objective_palette_availability()
 	_canvas.refresh_selection()
 	_selection_label.text = tr(&"DEV_MAP_EDITOR_NODES_DELETED") % nodes.size()
 	_validate_document()
@@ -1725,7 +1777,7 @@ func _on_room_port_selected(room_id: StringName, port_direction: int) -> void:
 		or not PathDirection.is_valid(port_direction):
 		return
 	var room := _document.get_node_by_id(room_id)
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		_cancel_room_connection_selection(true)
 		return
 	if _room_adjacency_policy.has_connection_at(_document, room.id, port_direction):
@@ -1760,7 +1812,7 @@ func _on_room_passage_remove_requested(room_id: StringName, port_direction: int)
 		)
 		return
 	var room := _document.get_node_by_id(room_id)
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		return
 	for connection in room.room_entrance_connections:
 		if connection.port_direction == port_direction:
@@ -1813,7 +1865,7 @@ func _suppress_room_pair_passage(
 
 func _remove_room_port_connection(room_id: StringName, port_direction: int) -> void:
 	var room := _document.get_node_by_id(room_id)
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		return
 	for index in range(room.room_entrance_connections.size() - 1, -1, -1):
 		if room.room_entrance_connections[index].port_direction == port_direction:
@@ -1927,7 +1979,7 @@ func _cancel_pending_room_passage() -> void:
 func _find_room_at_subcell(subcell_position: Vector2i) -> DungeonMapGraphNodeDocument:
 	for index in range(_document.nodes.size() - 1, -1, -1):
 		var node := _document.nodes[index]
-		if node.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(node.kind):
 			continue
 		var anchor := RoomFootprint.resolve_anchor_subcell(
 			node.grid_position,
@@ -1943,7 +1995,7 @@ func _is_path_required_by_room(
 	ignored_room_ids: Array[StringName] = []
 ) -> bool:
 	for room in _document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM or room.id in ignored_room_ids:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind) or room.id in ignored_room_ids:
 			continue
 		for connection in room.room_entrance_connections:
 			if connection.path_node_id == path_node_id:
@@ -2288,6 +2340,20 @@ func _push_undo_snapshot() -> void:
 func _update_undo_button() -> void:
 	if _undo_button != null:
 		_undo_button.disabled = _undo_stack.is_empty()
+
+
+func _refresh_objective_palette_availability() -> void:
+	if _document == null:
+		return
+	for button in _node_kind_buttons:
+		var kind := button.get_kind()
+		if not DungeonMapGraphNodeKind.is_objective_room(kind):
+			continue
+		button.disabled = _document.get_node_by_kind(kind) != null
+		if button.disabled:
+			button.button_pressed = false
+			if _selected_kind == kind:
+				_has_palette_selection = false
 
 
 func _create_unique_node_id(grid_position: Vector2i) -> StringName:

@@ -24,7 +24,7 @@ func are_all_rooms_within_limit(document: DungeonMapGraphDocument) -> bool:
 	if document == null:
 		return false
 	for room in document.nodes:
-		if room.kind == DungeonMapGraphNodeKind.Value.ROOM \
+		if DungeonMapGraphNodeKind.is_room_node(room.kind) \
 			and not is_within_limit(document, room):
 			return false
 	return true

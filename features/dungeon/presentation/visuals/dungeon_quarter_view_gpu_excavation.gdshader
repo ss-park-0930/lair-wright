@@ -29,12 +29,31 @@ bool source_is_inside(vec2 source_position) {
 }
 
 
-float sample_excavation(vec2 source_position) {
-	if (!source_is_inside(source_position)) {
-		return 0.0;
-	}
+float sample_inside_mask(vec2 source_position) {
 	vec2 mask_uv = (floor(source_position) + vec2(0.5)) / mask_size;
 	return texture(excavation_mask, mask_uv).r;
+}
+
+
+bool source_is_boundary_opening(vec2 source_position) {
+	vec2 edge_position = clamp(
+		source_position,
+		vec2(0.0),
+		mask_size - vec2(1.0)
+	);
+	float edge_value = sample_inside_mask(edge_position);
+	return edge_value > 0.55 && edge_value < 0.75;
+}
+
+
+float sample_excavation(vec2 source_position) {
+	if (source_is_inside(source_position)) {
+		return sample_inside_mask(source_position);
+	}
+	// Boundary-opening pixels use a distinct mask value. Continue only those
+	// pixels into the projection margin so an entrance cuts through the outer
+	// wall without opening every corridor that happens to touch the map edge.
+	return source_is_boundary_opening(source_position) ? 1.0 : 0.0;
 }
 
 
@@ -123,10 +142,20 @@ void fragment() {
 		float outside_west = 1.0 - sample_excavation(
 			wall_source + vec2(-1.0, 0.0)
 		);
+		// Normal corridors intentionally omit their south face in this projection.
+		// At an entrance opening, however, keeping that lower/front wall while the
+		// outward axis stays open makes the mouth read as a cut tunnel, not a ledge.
+		float outside_south = 0.0;
+		if (source_is_boundary_opening(wall_source)) {
+			outside_south = 1.0 - sample_excavation(
+				wall_source + vec2(0.0, 1.0)
+			);
+		}
 		if (
 			outside_north < 0.5
 			&& outside_east < 0.5
 			&& outside_west < 0.5
+			&& outside_south < 0.5
 		) {
 			continue;
 		}
@@ -205,6 +234,7 @@ void fragment() {
 			outside_north < 0.5
 			&& outside_east < 0.5
 			&& outside_west < 0.5
+			&& outside_south < 0.5
 		) {
 			continue;
 		}
@@ -229,7 +259,7 @@ void fragment() {
 			wall_color.rgb *= 0.82;
 		}
 		float edge_coordinate = floor(wall_source.x);
-		if (outside_north < 0.5) {
+		if (outside_east > 0.5 || outside_west > 0.5) {
 			edge_coordinate = floor(wall_source.y);
 		}
 		float staggered_coordinate = (

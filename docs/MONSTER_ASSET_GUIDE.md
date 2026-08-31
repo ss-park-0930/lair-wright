@@ -50,17 +50,21 @@
 
 ## 4. 스프라이트 시트 규격
 
-새로 제작하는 몬스터의 기본 규격은 다음과 같다.
+새로 제작하거나 기존 자산을 확장하는 몬스터의 확정 규격은 다음과 같다.
 
 - 파일 형식: 실제 알파 채널이 포함된 PNG
-- 시트 크기: 1536×1536px
-- 배열: 4열×3행
-- 단일 프레임: 384×512px
-- 위쪽 행: 제자리 대기 4프레임
-- 가운데 행: 이동 4프레임
-- 아래쪽 행: 공격 4프레임
+- 시트 크기: 2048×2048px
+- 배열: 4열×4행
+- 단일 프레임: 512×512px
+- 0번 행: 제자리 대기 4프레임
+- 1번 행: 이동 4프레임
+- 2번 행: 공격 4프레임
+- 3번 행: 전투불능 4프레임
 - 모든 프레임에서 카메라 각도, 크기, 조명, 해부 구조를 유지한다.
-- 모든 프레임의 바닥 접점과 몸통 중심을 같은 위치에 맞춘다.
+- 모든 프레임의 논리 앵커를 `(256px, 416px)`에 맞춘다.
+- 모든 비투명·반투명 픽셀은 셀의 각 경계에서 최소 `32px` 떨어뜨린다.
+- 몸통은 가급적 X `96~416px`, Y `80~432px`의 권장 몸체 영역에 둔다.
+- 무기, 긴 팔다리, 공격 잔상과 쓰러진 몸체만 X/Y `32~480px`의 확장 영역을 사용한다.
 - 팔다리와 공격 잔상이 프레임 경계에서 잘리지 않도록 충분한 여백을 남긴다.
 - 격자선, 프레임 번호, 레이블, 워터마크를 이미지에 포함하지 않는다.
 - 투명 영역을 체크무늬 RGB 이미지로 저장하지 않는다.
@@ -71,7 +75,7 @@
 assets/battle/enemies/<monster_id>/<monster_id>_sheet.png
 ```
 
-기존 4×2 시트는 대기 행이 없는 이전 규격으로 취급한다. 새 콘텐츠에 사용하기 전 4×3 시트로 확장한다. 확장 전 임시 미리보기에서는 공격 첫 프레임을 정지 대기 자세로 사용할 수 있지만 최종 자산에서는 별도의 대기 행을 제작한다.
+기존 4×2 또는 4×3 시트는 전투불능 행 또는 대기 행이 없는 이전 규격으로 취급한다. 새 콘텐츠에 사용하기 전 4×4 시트로 확장한다. 확장 전 임시 미리보기에서는 이동 첫 프레임을 정지 대기 자세로 사용할 수 있지만 최종 자산에서는 별도의 대기 행과 전투불능 행을 제작한다.
 
 ### 4.1 기준점 및 프레임 안전 영역
 
@@ -96,6 +100,22 @@ assets/battle/enemies/<monster_id>/<monster_id>_sheet.png
 | 공격 행 Y 보정 | `+60px` |
 | source 시작 안전 여백 | 좌 `16px`, 상 `2px` |
 | source 끝 안전 여백 | 우 `32px`, 하 `2px` |
+
+현재 4×2 Thornback Crawler 시트의 실제 알파 경계를 측정한 결과는 다음과 같다.
+
+| 행 | 가장 작은 좌 여백 | 가장 작은 상 여백 | 가장 작은 우 여백 | 가장 작은 하 여백 |
+| --- | ---: | ---: | ---: | ---: |
+| 이동 | `23px` | `127px` | `17px` | `102px` |
+| 공격 | `0px` | `72px` | `0px` | `123px` |
+
+공격 2·3프레임은 좌우 셀 경계에 실제 픽셀이 닿으므로 기존 `384×512px` 셀을 최종 규격으로 재사용하지 않는다. Thornback Crawler를 새 규격으로 이전할 때는 원본 크기를 바꾸지 않고 다음 오프셋으로 `512×512px` 셀에 배치한다.
+
+| 원본 행 | 새 행 | 셀 내부 오프셋 | 결과 기준선 |
+| --- | --- | --- | --- |
+| 이동 | 1번 행 | X `+64px`, Y `+12px` | `416px` |
+| 공격 | 2번 행 | X `+64px`, Y `+72px` | `416px` |
+
+이 배치는 공격 프레임의 좌우에 각각 `64px`의 투명 여백을 새로 확보하고, 이동·공격의 기존 발 기준선을 공통 앵커 Y `416px`에 맞춘다. 새 대기 행과 전투불능 행도 같은 앵커를 사용한다.
 
 신규 시트는 가능한 한 이미지 자체에서 세 행의 발 기준선을 맞춘다. 렌더러의 행별 보정은 생성 결과의 작은 차이를 흡수하는 안전장치로 사용하고, 크게 어긋난 자산을 그대로 수용하는 수단으로 사용하지 않는다.
 
@@ -148,7 +168,27 @@ assets/battle/enemies/<monster_id>/<monster_id>_sheet.png
 - 런지 오프셋은 렌더링 위치에만 적용하고 실제 맵 위치, 경로 진행도, 공격 범위와 판정을 변경하지 않는다.
 - 오른쪽 공격과 좌우 반전된 왼쪽 공격 모두 목표 방향으로 전진하는지 확인한다.
 
-## 8. 피격 표현
+## 8. 전투불능 애니메이션
+
+전투불능은 HP가 0이 되어 도메인 액션이 `DEFEATED`로 바뀐 경우에만 재생한다. 피격 이펙트나 일반 경직으로 대신하지 않는다.
+
+전투불능 4프레임은 다음 역할을 가진다.
+
+1. 치명타를 받고 몸의 지지가 무너지는 자세
+2. 다리와 몸통이 접히며 바닥으로 내려가는 자세
+3. 바닥에 닿아 질량이 퍼지는 자세
+4. 완전히 쓰러져 계속 유지되는 전투불능 자세
+
+- 1~3프레임은 한 번만 재생하고 반복하지 않는다.
+- 4프레임은 부활, 제거 또는 전투 종료까지 계속 유지한다.
+- 기본 표시 시간은 `0.60초`이며 정규화 진행률 `0.00`, `0.20`, `0.45`, `0.72`에서 각 프레임으로 전환한다.
+- 최종 프레임이 흐려지거나 사라지게 만들지 않는다. 소멸은 별도의 게임 규칙과 이펙트가 있을 때만 처리한다.
+- 피, 절단과 과도한 신체 훼손 없이 실루엣과 낮아진 질량 중심으로 상태를 읽게 한다.
+- 쓰러지는 동안 논리 앵커 `(256px, 416px)`는 이동하지 않는다. 이미지 안에서 몸체가 아래로 내려가야 한다.
+- 누운 몸체와 긴 팔다리도 셀의 X/Y `32~480px` 안전 영역을 넘지 않는다.
+- 좌우 반전했을 때도 쓰러지는 방향과 바닥 접점이 어색하지 않은 중립 조명을 사용한다.
+
+## 9. 피격 표현
 
 일반 몬스터의 피격은 기본적으로 별도의 피격 애니메이션 행을 추가하지 않고 프레젠테이션 이펙트 조합으로 표현한다. 작은 화면에 많은 적이 등장하는 전투에서는 이 방식이 읽기 쉽고 자산 비용도 낮다.
 
@@ -161,6 +201,8 @@ assets/battle/enemies/<monster_id>/<monster_id>_sheet.png
 - 피격 이펙트가 선택 외곽선을 가리거나 선택 상태의 색을 바꾸지 않게 한다.
 - 시각적 넉백은 렌더링 오프셋으로만 처리하고 도메인의 경로 진행도나 실제 위치를 변경하지 않는다.
 
+Thornback Crawler는 `hit_progress`가 1에서 0으로 줄어드는 0.18초 동안 밝은 적색 플래시, 최대 4px의 반동, 타격 방향에 생기는 결정론적 파편을 함께 표시한다. 같은 개체 ID는 항상 같은 파편 각도를 사용하며, 실제 체력과 맵 좌표는 이 값으로 변경하지 않는다.
+
 다음 경우에는 별도의 피격 애니메이션을 추가할 수 있다.
 
 - 보스나 대형 몬스터처럼 한 개체를 오래 관찰하는 경우
@@ -169,7 +211,7 @@ assets/battle/enemies/<monster_id>/<monster_id>_sheet.png
 
 즉시 사망하는 일반 적은 피격 행 대신 피격 플래시 후 사망·소멸 이펙트로 연결한다.
 
-## 9. 선택 및 대상 외곽선
+## 10. 선택 및 대상 외곽선
 
 선택 상태는 프레젠테이션 전용 상태로 관리한다.
 
@@ -195,7 +237,7 @@ enum HighlightState {
 - 선택, 호버 또는 공격 대상으로 표시되는 개체에만 활성화한다.
 - 선택 상태를 도메인 엔티티나 전투 규칙에 추가하지 않는다.
 
-## 10. 이미지 생성 프롬프트 템플릿
+## 11. 이미지 생성 프롬프트 템플릿
 
 새 몬스터를 생성할 때 아래 프롬프트를 복사하고 대괄호 부분을 변경한다.
 
@@ -206,8 +248,8 @@ Primary request: Create an ORIGINAL [monster concept] for a dark fantasy horde a
 Subject: [body shape], [limbs or attack organs], [unique silhouette feature], [eye or weak-point design].
 Style/medium: hand-painted raster sprite, very dark body colors, nearly black rough outline, restrained upper-plane highlights, one bright focal accent.
 Composition/framing: top-down three-quarter view facing toward the lower-right, strong readability at 48-64 pixel display size.
-Layout: exactly 4 equal columns by 3 equal rows, twelve frames total. Top row is a subtle seamless four-frame idle cycle. Middle row is a seamless four-frame walk cycle. Bottom row is anticipation, windup, strike, and recovery.
-Constraints: uniform cell size and gutters; identical anchor, scale, camera angle, anatomy, palette, and lighting in every frame; transparent background; no grid lines; no labels; no text; no numbers; no UI; no extra objects; no cropped limbs; no watermark.
+Layout: exactly 4 equal columns by 4 equal rows, sixteen frames total, on a 2048×2048 canvas. Every cell is exactly 512×512. Row 0 is a subtle seamless four-frame idle cycle. Row 1 is a seamless four-frame walk cycle. Row 2 is anticipation, windup, strike, and recovery. Row 3 is loss of support, collapse, ground impact, and an enduring defeated pose.
+Constraints: uniform cell size; identical logical anchor at (256, 416), scale, camera angle, anatomy, palette, and lighting in every frame; keep every visible and semi-transparent pixel at least 32 pixels from every cell edge; transparent background; no grid lines; no labels; no text; no numbers; no UI; no extra objects; no cropped limbs; no watermark.
 Avoid: copying an existing commercial monster design, rendered checkerboard backgrounds, inconsistent anatomy, changing camera angles, frame-to-frame scale changes.
 Constraint supplement: use one identical ground-contact foot baseline in every frame and animation row; keep at least 16 transparent pixels between every visible or semi-transparent pixel and each cell boundary.
 Avoid supplement: visible pixels touching cell boundaries, isolated black pixels, dark generation artifacts near frame edges, or motion trails crossing into neighboring cells.
@@ -225,15 +267,15 @@ Constraints: preserve the exact layout, canvas proportions, frame order, anatomy
 
 한 번의 보정에서는 한 종류의 변경만 요청한다. 배경 제거와 형태 수정처럼 서로 다른 작업을 동시에 요청하지 않는다.
 
-## 11. 이미지 검증
+## 12. 이미지 검증
 
 - PNG가 32비트 RGBA 또는 동등한 알파 형식인가?
 - 이미지 모서리 픽셀의 알파가 0인가?
 - 시트 크기가 프레임 열과 행으로 정확하게 나누어지는가?
-- 열두 프레임 모두 같은 몬스터로 보이는가?
+- 열여섯 프레임 모두 같은 몬스터로 보이는가?
 - 눈, 팔다리 수, 등딱지와 공격 기관이 프레임마다 유지되는가?
 - 실제 표시 크기에서 실루엣과 얼굴이 읽히는가?
-- 대기, 이동, 공격 프레임의 역할이 구분되는가?
+- 대기, 이동, 공격, 전투불능 프레임의 역할이 구분되는가?
 - 팔다리 또는 공격 잔상이 잘리지 않았는가?
 - 대기, 이동과 공격 행의 발 기준선이 같은 화면 위치에 놓이는가?
 - 비투명 픽셀이 셀 경계에 닿지 않고 안전한 투명 여백이 남아 있는가?
@@ -242,7 +284,7 @@ Constraints: preserve the exact layout, canvas proportions, frame order, anatomy
 
 최종 이미지 생성 결과는 기본 생성 폴더에만 두지 말고 반드시 프로젝트의 `assets/` 아래로 복사한다. 기존 자산을 덮어쓸 때는 명시적인 교체 요청이 없으면 버전이 붙은 새 파일을 만든다.
 
-## 12. Godot 구현 규칙
+## 13. Godot 구현 규칙
 
 - 몬스터 이미지 렌더링과 강조 표시는 `features/battle/presentation/` 아래에 둔다.
 - 기존 이동, 경로 선택, 공격, 피해 계산은 도메인 시뮬레이션을 그대로 사용한다.
@@ -256,11 +298,11 @@ Constraints: preserve the exact layout, canvas proportions, frame order, anatomy
 - 새로운 공개 계약이나 런타임 상태에 untyped `Dictionary`를 사용하지 않는다.
 - 새 플레이어 표시 문자열이 필요하면 localization key를 만들고 영어와 한국어 항목을 모두 추가한다.
 
-## 13. 실행 및 회귀 검증
+## 14. 실행 및 회귀 검증
 
 1. Godot 4.7.1 에디터 헤드리스 실행으로 에셋을 임포트한다.
 2. 새 GDScript와 씬에 파싱 오류가 없는지 확인한다.
-3. 대기, 이동과 공격을 각각 한 사이클 이상 실행한다.
+3. 대기, 이동과 공격을 각각 한 사이클 이상 실행하고 전투불능은 한 번 재생한 뒤 마지막 프레임이 유지되는지 확인한다.
 4. 일반 개체와 선택된 개체를 동시에 표시해 외곽선 색을 확인한다.
 5. 대기, 이동, 공격, 피격과 좌우 반전 중 외곽선이 유지되는지 확인한다.
 6. 피격 플래시와 시각적 넉백이 도메인 위치를 바꾸지 않는지 확인한다.
@@ -269,7 +311,7 @@ Constraints: preserve the exact layout, canvas proportions, frame order, anatomy
 9. 가능하면 GIF 또는 스크린샷을 만들어 결과를 시각적으로 확인한다.
 10. 오른쪽 공격과 좌우 반전된 왼쪽 공격을 확대 캡처해 상태 전환 시 발 위치, 검은 경계 잔상과 인접 프레임 유입을 확인한다.
 
-## 14. 현재 참고 구현
+## 15. 현재 참고 구현
 
 - 스프라이트 시트: `assets/battle/enemies/thornback_crawler/thornback_crawler_sheet.png`
 - 이동·공격 GIF: `assets/battle/enemies/thornback_crawler/thornback_crawler_preview.gif`
@@ -278,15 +320,15 @@ Constraints: preserve the exact layout, canvas proportions, frame order, anatomy
 - 독립 데모 씬: `scenes/thornback_crawler_demo.tscn`
 - GIF 생성 도구: `tools/render_thornback_crawler_gif.py`
 
-현재 Thornback Crawler 시트는 4×2 이전 규격이다. 최종 전투 적용 전 별도의 제자리 대기 행을 추가해 4×3 규격으로 확장해야 한다.
+현재 Thornback Crawler 시트는 4×2 이전 규격이다. 최종 전투 적용 전 별도의 제자리 대기 행과 전투불능 행을 추가하고 각 셀을 512×512로 확장해 4×4 규격으로 이전해야 한다.
 
 현재 렌더러에는 이동·공격 행의 60px 발 기준선 차이와 셀 경계의 검은 픽셀 유입을 막는 source 안전 여백 보정이 적용돼 있다. 4×3 시트로 확장할 때 이 보정 계약을 유지하고 새 대기 행의 발 기준선을 별도로 측정한다.
 
-## 15. 다른 작업 세션에 전달할 요청문
+## 16. 다른 작업 세션에 전달할 요청문
 
 ```text
 docs/MONSTER_ASSET_GUIDE.md를 먼저 읽고 그 지침을 따라 작업해줘.
 
-기존 Thornback Crawler 구현을 참고해 새로운 몬스터의 4×3 대기·이동·공격 스프라이트를 만들고, 실제 던전 맵 경로를 이동하는 독립 테스트 씬을 구현해줘. 방에 머무는 동안에는 대기 애니메이션, 공격 시에는 공격 애니메이션을 재생해줘. 피격은 우선 플래시, 입자와 시각적 넉백으로 표현하고 도메인 위치는 변경하지 마. 선택, 호버, 공격 대상 상태에는 가이드의 알파 실루엣 외곽선을 적용해줘. 기존 전투 도메인 규칙과 main.tscn은 변경하지 말고, Godot 4.7.1 파싱, 대기·이동·공격 실행, 스모크 테스트, GIF 또는 스크린샷까지 검증해줘. 관련 없는 작업 트리 변경은 건드리지 마.
+기존 Thornback Crawler 구현을 참고해 새로운 몬스터의 4×4 대기·이동·공격·전투불능 스프라이트를 만들고, 실제 던전 맵 경로를 이동하는 독립 테스트 씬을 구현해줘. 방에 머무는 동안에는 대기 애니메이션, 공격 시에는 공격 애니메이션을 재생하고, HP가 0일 때만 전투불능을 한 번 재생한 뒤 마지막 프레임을 유지해줘. 피격은 우선 플래시, 입자와 시각적 넉백으로 표현하고 도메인 위치는 변경하지 마. 선택, 호버 또는 공격 대상 상태에는 가이드의 알파 실루엣 외곽선을 적용해줘. 기존 전투 도메인 규칙과 main.tscn은 변경하지 말고, Godot 4.7.1 파싱, 대기·이동·공격·전투불능 실행, 스모크 테스트, GIF 또는 스크린샷까지 검증해줘. 관련 없는 작업 트리 변경은 건드리지 마.
 추가로 세 행의 발 기준선을 측정해 상태 전환 시 같은 화면 위치에 오도록 맞추고, source 안전 여백과 UV 클리핑을 적용해 오른쪽 공격과 좌우 반전 공격 모두에서 인접 프레임이나 검은 경계 픽셀이 유입되지 않게 해줘.
 ```

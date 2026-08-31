@@ -21,7 +21,8 @@ func reconcile_path_room_contacts(
 		or not DungeonMapGraphNodeKind.is_path_node(path_node.kind):
 		return
 	for room in document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind) \
+			or not RoomFootprint.is_valid_capacity(room.room_capacity):
 			continue
 		for index in range(room.room_entrance_connections.size() - 1, -1, -1):
 			var existing := room.room_entrance_connections[index]

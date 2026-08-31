@@ -21,7 +21,7 @@ func collect_for_room(
 ) -> Array[TileBuffInspectionItem]:
 	var result: Array[TileBuffInspectionItem] = []
 	if document == null or room == null \
-		or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		return result
 	var room_anchor := RoomFootprint.resolve_anchor_subcell(
 		room.grid_position,

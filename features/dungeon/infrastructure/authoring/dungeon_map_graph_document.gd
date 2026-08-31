@@ -47,7 +47,16 @@ func get_path_node_at(grid_position: Vector2i) -> DungeonMapGraphNodeDocument:
 
 func get_room_node_at(grid_position: Vector2i) -> DungeonMapGraphNodeDocument:
 	for node in nodes:
-		if node.grid_position == grid_position and node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+		if node.grid_position == grid_position \
+			and DungeonMapGraphNodeKind.is_room_node(node.kind) \
+			and RoomFootprint.is_valid_capacity(node.room_capacity):
+			return node
+	return null
+
+
+func get_node_by_kind(kind: DungeonMapGraphNodeKind.Value) -> DungeonMapGraphNodeDocument:
+	for node in nodes:
+		if node.kind == kind:
 			return node
 	return null
 

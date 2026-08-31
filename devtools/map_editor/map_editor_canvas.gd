@@ -1,6 +1,10 @@
 class_name MapEditorCanvas
 extends Control
 
+const ENTRANCE_BOUNDARY_POLICY := preload(
+	"res://features/dungeon/infrastructure/authoring/entrance_boundary_policy.gd"
+)
+
 signal cell_pressed(grid_position: Vector2i, subcell_position: Vector2i, erase: bool)
 signal path_piece_dropped(grid_position: Vector2i, piece_id: StringName)
 signal room_dropped(grid_position: Vector2i, subcell_position: Vector2i, capacity: int)
@@ -44,6 +48,7 @@ var _room_adjacency_policy: RoomAdjacencyPolicy
 var _room_path_bridge_policy: RoomPathBridgePolicy
 var _room_path_contact_policy: RoomPathContactPolicy
 var _room_passage_limit_policy: RoomPassageLimitPolicy
+var _objective_room_placement_policy := ObjectiveRoomPlacementPolicy.new()
 var _invalid_positions: Array[Vector2i] = []
 var _selected_positions: Array[Vector2i] = []
 var _cell_size := 30.0
@@ -105,21 +110,28 @@ func _draw() -> void:
 	_draw_tile_buffs()
 	_draw_tile_buff_brush_preview()
 	_draw_room_capacity_labels()
+	_draw_special_path_markers()
 	_draw_room_connection_selection()
 	_draw_marker_direction_selection()
-	_draw_special_path_markers()
 	for invalid_position in _invalid_positions:
 		var invalid_rect := _get_invalid_outline_rect(invalid_position)
 		draw_rect(invalid_rect.grow(-2.0), Color("df5f57"), false, 3.0)
 	for selected_position in _selected_positions:
 		var selected_node := _document.get_room_node_at(selected_position)
 		var selected_rect := Rect2(Vector2(selected_position) * _cell_size, Vector2.ONE * _cell_size)
-		if selected_node != null and selected_node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+		if selected_node != null and DungeonMapGraphNodeKind.is_room_node(selected_node.kind):
 			selected_rect = _get_room_rect(
 				selected_node.grid_position,
 				selected_node.room_capacity,
 				selected_node.room_subcell_position
 			)
+		else:
+			selected_node = _document.get_path_marker_at(selected_position)
+			if (
+				selected_node != null
+				and DungeonMapGraphNodeKind.is_objective_room(selected_node.kind)
+			):
+				selected_rect = _get_objective_room_rect(selected_node.grid_position)
 		draw_rect(selected_rect.grow(-2.0), Color("62a8e5"), false, 3.0)
 	if _selected_tile_buff_position != Vector2i(-1, -1):
 		var buff_selection_rect := Rect2(
@@ -449,8 +461,19 @@ func _gui_input(event: InputEvent) -> void:
 						return
 				if mouse_event.button_index == MOUSE_BUTTON_LEFT:
 					var interaction_position := _get_interaction_grid_position(mouse_event.position)
-					if _document.get_room_node_at(interaction_position) != null:
-						cell_pressed.emit(grid_position, subcell_position, false)
+					var interaction_marker := _document.get_path_marker_at(
+						interaction_position
+					)
+					if (
+						_document.get_room_node_at(interaction_position) != null
+						or (
+							interaction_marker != null
+							and DungeonMapGraphNodeKind.is_objective_room(
+								interaction_marker.kind
+							)
+						)
+					):
+						cell_pressed.emit(interaction_position, subcell_position, false)
 						accept_event()
 						return
 				if mouse_event.button_index == MOUSE_BUTTON_LEFT \
@@ -471,6 +494,12 @@ func _gui_input(event: InputEvent) -> void:
 					and not _preview_path_eraser \
 					and DungeonMapGraphNodeKind.is_path_node(_preview_kind) \
 					and not _can_place_path_at(grid_position):
+					return
+				if mouse_event.button_index == MOUSE_BUTTON_LEFT \
+					and not _preview_path_eraser \
+					and (DungeonMapGraphNodeKind.is_path_marker(_preview_kind) \
+						or DungeonMapGraphNodeKind.is_objective_room(_preview_kind)) \
+					and not _can_place_path_marker_at(_preview_kind, grid_position):
 					return
 				var is_room_placement := mouse_event.button_index == MOUSE_BUTTON_LEFT \
 					and not _preview_path_eraser \
@@ -546,6 +575,7 @@ func _can_drop_data(at_position: Vector2, data: Variant) -> bool:
 	if data is MapNodeKindPayload:
 		var node_kind := (data as MapNodeKindPayload).get_kind()
 		return _is_in_grid(grid_position) \
+			and _can_place_path_marker_at(node_kind, grid_position) \
 			and (node_kind != DungeonMapGraphNodeKind.Value.FACILITY \
 				or _can_place_facility_at(grid_position)) \
 			and (not DungeonMapGraphNodeKind.is_path_node(node_kind) \
@@ -966,7 +996,8 @@ func _draw_hover_preview() -> void:
 	if DungeonMapGraphNodeKind.is_path_node(_preview_kind):
 		_draw_path_change_preview()
 		return
-	if DungeonMapGraphNodeKind.is_path_marker(_preview_kind):
+	if DungeonMapGraphNodeKind.is_path_marker(_preview_kind) \
+		or DungeonMapGraphNodeKind.is_objective_room(_preview_kind):
 		_draw_path_marker_preview(center, _preview_kind)
 
 
@@ -976,11 +1007,57 @@ func _draw_path_marker_preview(
 ) -> void:
 	match kind:
 		DungeonMapGraphNodeKind.Value.ENTRANCE:
-			_draw_marker(center, "E", Color(0.36, 0.65, 0.85, 0.78))
+			var color := Color(0.36, 0.65, 0.85, 0.78) \
+				if _can_place_path_marker_at(kind, _hovered_position) \
+				else Color(0.95, 0.3, 0.27, 0.78)
+			_draw_marker(center, "E", color)
 		DungeonMapGraphNodeKind.Value.HERO_GUARD:
-			_draw_marker(center, "H", Color(0.87, 0.4, 0.36, 0.78))
+			_draw_objective_room_preview(
+				kind,
+				_can_place_path_marker_at(kind, _hovered_position)
+			)
 		DungeonMapGraphNodeKind.Value.NEST:
-			_draw_marker(center, "N", Color(0.88, 0.71, 0.31, 0.78))
+			_draw_objective_room_preview(
+				kind,
+				_can_place_path_marker_at(kind, _hovered_position)
+			)
+
+
+func _draw_objective_room_preview(
+	kind: DungeonMapGraphNodeKind.Value,
+	can_place: bool
+) -> void:
+	if can_place:
+		var preview_document := create_objective_room_placement_preview_document(
+			_hovered_position,
+			kind
+		)
+		if preview_document != null:
+			_draw_path_document_delta(preview_document, true, Vector2i(-1, -1))
+			_draw_room_placement_connection_previews(preview_document)
+	var room_rect := _get_objective_room_rect(_hovered_position)
+	var fill_color := (
+		Color(0.44, 0.25, 0.24, 0.68)
+		if kind == DungeonMapGraphNodeKind.Value.HERO_GUARD
+		else Color(0.42, 0.34, 0.19, 0.68)
+	)
+	var border_color := (
+		Color(0.94, 0.54, 0.47, 0.9)
+		if kind == DungeonMapGraphNodeKind.Value.HERO_GUARD
+		else Color(0.95, 0.78, 0.43, 0.9)
+	)
+	if not can_place:
+		fill_color = Color(0.78, 0.22, 0.2, 0.62)
+		border_color = Color(0.95, 0.4, 0.36, 0.9)
+	draw_rect(room_rect, fill_color, true)
+	draw_rect(room_rect, border_color, false, 3.0)
+	MapObjectiveRoomIconRenderer.draw_icon(
+		self,
+		room_rect.get_center(),
+		minf(room_rect.size.x, room_rect.size.y) * 0.34,
+		kind,
+		0.84
+	)
 
 
 func _draw_path_eraser_preview() -> void:
@@ -1036,6 +1113,18 @@ func _draw_deleted_node_preview(node: DungeonMapGraphNodeDocument) -> void:
 		draw_rect(room_rect, red, true)
 		draw_rect(room_rect, Color(1.0, 0.42, 0.38, 0.9), false, 3.0)
 		_draw_capacity(room_rect.get_center(), node.room_capacity, Color(1.0, 0.9, 0.84, 0.9))
+		return
+	if DungeonMapGraphNodeKind.is_objective_room(node.kind):
+		var objective_rect := _get_objective_room_rect(node.grid_position)
+		draw_rect(objective_rect, red, true)
+		draw_rect(objective_rect, Color(1.0, 0.42, 0.38, 0.9), false, 3.0)
+		MapObjectiveRoomIconRenderer.draw_icon(
+			self,
+			objective_rect.get_center(),
+			minf(objective_rect.size.x, objective_rect.size.y) * 0.34,
+			node.kind,
+			0.9
+		)
 		return
 	var center := (Vector2(node.grid_position) + Vector2.ONE * 0.5) * _cell_size
 	if node.kind == DungeonMapGraphNodeKind.Value.FACILITY:
@@ -1128,6 +1217,7 @@ func _draw_path_document_delta(
 	highlighted_position: Vector2i
 ) -> void:
 	_draw_removed_room_path_connection_previews(preview_document)
+	_draw_added_room_path_connection_previews(preview_document, is_clear)
 
 	var positions: Array[Vector2i] = []
 	for node in _document.nodes + preview_document.nodes:
@@ -1209,7 +1299,7 @@ func _draw_removed_room_path_connection_previews(
 	var subcell_size := _cell_size / float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
 	var path_width := maxf(5.0, _cell_size * 0.22)
 	for current_room in _document.nodes:
-		if current_room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(current_room.kind):
 			continue
 		var preview_room := preview_document.get_node_by_id(current_room.id)
 		if preview_room == null:
@@ -1227,6 +1317,42 @@ func _draw_removed_room_path_connection_previews(
 			) * subcell_size
 			draw_line(start, end, Color(0.16, 0.14, 0.11, 0.94), path_width + 4.0, true)
 			draw_line(start, end, Color(0.95, 0.3, 0.27, 0.78), 2.0, true)
+
+
+func _draw_added_room_path_connection_previews(
+	preview_document: DungeonMapGraphDocument,
+	is_clear: bool
+) -> void:
+	if _room_path_connection_policy == null:
+		return
+	var preview_color := Color(0.35, 0.82, 0.95, 0.72) \
+		if is_clear else Color(0.95, 0.27, 0.24, 0.68)
+	for preview_room in preview_document.nodes:
+		if not DungeonMapGraphNodeKind.is_room_node(preview_room.kind) \
+			or not RoomFootprint.is_valid_capacity(preview_room.room_capacity):
+			continue
+		var current_room := _document.get_node_by_id(preview_room.id)
+		if current_room == null:
+			continue
+		for preview_connection in preview_room.room_entrance_connections:
+			if _room_has_matching_connection(current_room, preview_connection) \
+				or not _room_path_connection_policy.is_connection_valid(
+					preview_document,
+					preview_room,
+					preview_connection
+				):
+				continue
+			_draw_room_connection(
+				_room_path_connection_policy.get_authored_port_point(
+					preview_room,
+					preview_connection
+				),
+				_room_path_connection_policy.get_authored_connection_point(
+					preview_room,
+					preview_connection
+				),
+				preview_color
+			)
 
 
 func _room_has_matching_connection(
@@ -1293,6 +1419,30 @@ func create_room_placement_preview_document(
 	)
 
 
+func create_objective_room_placement_preview_document(
+	grid_position: Vector2i,
+	kind: DungeonMapGraphNodeKind.Value
+) -> DungeonMapGraphDocument:
+	if _document == null or _room_placement_planner == null \
+		or not DungeonMapGraphNodeKind.is_objective_room(kind) \
+		or _document.get_node_by_kind(kind) != null:
+		return null
+	if _objective_room_placement_policy == null \
+		or not _objective_room_placement_policy.can_place(
+			_document,
+			grid_position
+		):
+		return null
+	return _room_placement_planner.create_document(
+		_document,
+		grid_position,
+		DungeonObjectiveRoomFootprint.get_anchor_subcell(grid_position),
+		DungeonObjectiveRoomFootprint.CAPACITY,
+		ROOM_PLACEMENT_PREVIEW_ID,
+		kind
+	)
+
+
 func _draw_path_preview_node(node: DungeonMapGraphNodeDocument, color: Color) -> void:
 	if node == null:
 		return
@@ -1323,7 +1473,7 @@ func _draw_room_path_connections() -> void:
 	if _room_path_connection_policy == null:
 		return
 	for room in _document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind):
 			continue
 		for connection in room.room_entrance_connections:
 			if not _room_path_connection_policy.is_connection_valid(
@@ -1386,7 +1536,7 @@ func _try_request_room_passage_removal(local_position: Vector2) -> bool:
 	var subcell_size := _cell_size / float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
 	var hit_distance := maxf(5.0, _cell_size * 0.16)
 	for room in _document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind):
 			continue
 		for connection in room.room_entrance_connections:
 			if not _room_path_connection_policy.is_connection_valid(
@@ -1452,7 +1602,7 @@ func _draw_room_connection_selection() -> void:
 	if _room_connection_room_id.is_empty() or _room_path_connection_policy == null:
 		return
 	var room := _document.get_node_by_id(_room_connection_room_id)
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		return
 	var subcell_size := _cell_size / float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
 	if _room_connection_port_direction == 0:
@@ -1541,7 +1691,7 @@ func _draw_room_connection_selection() -> void:
 
 func _get_room_port_direction_at(local_position: Vector2) -> int:
 	var room := _document.get_node_by_id(_room_connection_room_id)
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		return 0
 	var room_rect := _get_room_rect(
 		room.grid_position,
@@ -1570,7 +1720,7 @@ func _can_select_room_port(direction: int) -> bool:
 		or not PathDirection.is_valid(direction):
 		return false
 	var room := _document.get_node_by_id(_room_connection_room_id)
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind):
 		return false
 	if _room_adjacency_policy != null \
 		and _room_adjacency_policy.has_connection_at(_document, room.id, direction):
@@ -1605,7 +1755,7 @@ func _draw_facility_path_connections() -> void:
 func _draw_special_path_markers() -> void:
 	for node in _document.nodes:
 		var center := (Vector2(node.grid_position) + Vector2.ONE * 0.5) * _cell_size
-		if DungeonMapGraphNodeKind.is_path_marker(node.kind) \
+		if node.kind == DungeonMapGraphNodeKind.Value.ENTRANCE \
 			and PathDirection.is_valid(node.marker_connection_direction):
 			var connection_end := center \
 				+ Vector2(PathDirection.get_offset(node.marker_connection_direction)) \
@@ -1621,9 +1771,32 @@ func _draw_special_path_markers() -> void:
 			DungeonMapGraphNodeKind.Value.ENTRANCE:
 				_draw_marker(center, "E", Color("5da5da"))
 			DungeonMapGraphNodeKind.Value.HERO_GUARD:
-				_draw_marker(center, "H", Color("df665d"))
+				_draw_objective_room(node, Color("6f3f3d"), Color("ef8a78"))
 			DungeonMapGraphNodeKind.Value.NEST:
-				_draw_marker(center, "N", Color("e0b44f"))
+				_draw_objective_room(node, Color("6b5730"), Color("f2c66d"))
+
+
+func _draw_objective_room(
+	node: DungeonMapGraphNodeDocument,
+	fill_color: Color,
+	border_color: Color
+) -> void:
+	var room_rect := _get_objective_room_rect(node.grid_position)
+	draw_rect(room_rect, fill_color, true)
+	draw_rect(room_rect, border_color, false, 2.0)
+	MapObjectiveRoomIconRenderer.draw_icon(
+		self,
+		room_rect.get_center(),
+		minf(room_rect.size.x, room_rect.size.y) * 0.34,
+		node.kind
+	)
+	if PathDirection.is_valid(node.marker_connection_direction):
+		var port_center := (
+			room_rect.get_center()
+			+ Vector2(PathDirection.get_offset(node.marker_connection_direction))
+			* room_rect.size.x * 0.5
+		)
+		draw_circle(port_center, maxf(3.5, _cell_size * 0.1), PATH_COLOR)
 
 
 func _draw_marker_direction_selection() -> void:
@@ -1677,6 +1850,22 @@ func _can_place_facility_at(grid_position: Vector2i) -> bool:
 	return _document != null \
 		and _facility_path_connection_policy != null \
 		and _facility_path_connection_policy.can_place_at(_document, grid_position)
+
+
+func _can_place_path_marker_at(
+	kind: DungeonMapGraphNodeKind.Value,
+	grid_position: Vector2i
+) -> bool:
+	if _document == null:
+		return false
+	if kind == DungeonMapGraphNodeKind.Value.ENTRANCE:
+		return ENTRANCE_BOUNDARY_POLICY.is_on_boundary(grid_position, _document.grid_size)
+	if DungeonMapGraphNodeKind.is_objective_room(kind):
+		return create_objective_room_placement_preview_document(
+			grid_position,
+			kind
+		) != null
+	return true
 
 
 func _can_place_path_at(grid_position: Vector2i) -> bool:
@@ -1769,6 +1958,11 @@ func _get_interaction_grid_position(local_position: Vector2) -> Vector2i:
 					node.room_subcell_position
 				).has_point(local_position):
 				return node.grid_position
+			if (
+				DungeonMapGraphNodeKind.is_objective_room(node.kind)
+				and _get_objective_room_rect(node.grid_position).has_point(local_position)
+			):
+				return node.grid_position
 	return Vector2i(local_position / _cell_size)
 
 
@@ -1819,7 +2013,16 @@ func _get_node_eraser_target(
 			subcell_position
 		):
 			return room
-	# E/H/N markers are rendered over a path and must be erased before that path.
+	for index in range(_document.nodes.size() - 1, -1, -1):
+		var objective := _document.nodes[index]
+		if (
+			DungeonMapGraphNodeKind.is_objective_room(objective.kind)
+			and DungeonObjectiveRoomFootprint.get_subcell_rect(
+				objective.grid_position
+			).has_point(subcell_position)
+		):
+			return objective
+	# Terminal overlays are erased before any path beneath their authored center.
 	for index in range(_document.nodes.size() - 1, -1, -1):
 		var marker := _document.nodes[index]
 		if marker.grid_position == grid_position \
@@ -1835,6 +2038,14 @@ func _get_node_eraser_target(
 		else:
 			return node
 	return path_node
+
+
+func _get_objective_room_rect(marker_position: Vector2i) -> Rect2:
+	var map_rect := DungeonObjectiveRoomFootprint.get_map_rect(marker_position)
+	return Rect2(
+		map_rect.position * _cell_size,
+		map_rect.size * _cell_size
+	)
 
 
 func _remove_missing_selections() -> void:

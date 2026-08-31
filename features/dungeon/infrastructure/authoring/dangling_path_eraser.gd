@@ -81,7 +81,7 @@ func _find_dangling_ports(
 func _collect_allowed_terminal_ports(document: DungeonMapGraphDocument) -> Array[Vector3i]:
 	var result: Array[Vector3i] = []
 	for room in document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind):
 			continue
 		for connection in room.room_entrance_connections:
 			var room_port := _room_path_connection_policy.get_terminal_port(

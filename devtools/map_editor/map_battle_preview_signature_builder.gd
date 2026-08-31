@@ -42,4 +42,15 @@ func build(
 				segment.get_width_in_cells(),
 			]
 		)
+	for opening in geometry.get_boundary_openings():
+		parts.append(
+			"o:%.4f,%.4f,%.4f,%.4f,%.4f"
+			% [
+				opening.get_start().x,
+				opening.get_start().y,
+				opening.get_end().x,
+				opening.get_end().y,
+				opening.get_width_in_cells(),
+			]
+		)
 	return StringName("|".join(parts).sha256_text())

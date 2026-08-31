@@ -35,7 +35,10 @@ func run_tests() -> void:
 	_test_tile_buff_visual_catalog_distinguishes_buff_patterns()
 	_test_visual_theme_catalog_loads_fire_dragon_assets()
 	_test_excavation_mask_uses_only_authored_openings()
+	_test_entrance_requires_boundary_and_marks_an_open_portal()
 	_test_battle_one_unit_room_has_distinct_rounded_footprint()
+	_test_objective_rooms_use_three_unit_battle_footprints()
+	_test_path_preview_adds_objective_room_passage()
 	_test_quarter_view_excavation_splits_render_layers()
 	_test_battle_preview_renders_wide_shallow_oblique_view()
 	_test_designed_map_candidates_are_valid_and_non_linear()
@@ -1536,6 +1539,85 @@ func _test_excavation_mask_uses_only_authored_openings() -> void:
 	)
 
 
+func _test_entrance_requires_boundary_and_marks_an_open_portal() -> void:
+	var policy := preload(
+		"res://features/dungeon/infrastructure/authoring/entrance_boundary_policy.gd"
+	)
+	var map_size := Vector2i(5, 5)
+	_expect(
+		policy.is_on_boundary(Vector2i(0, 2), map_size),
+		"left-edge entrance was not accepted as a boundary entrance"
+	)
+	_expect(
+		not policy.is_on_boundary(Vector2i(2, 2), map_size),
+		"interior cell was accepted as an entrance boundary"
+	)
+	_expect(
+		policy.get_outward_direction(
+			Vector2i(0, 2),
+			map_size,
+			PathDirection.Value.EAST
+		) == PathDirection.Value.WEST,
+		"left-edge entrance did not open toward the map exterior"
+	)
+
+	var invalid_document := DungeonMapGraphDocument.new()
+	invalid_document.grid_size = map_size
+	_add_path_marker(
+		invalid_document,
+		&"interior_entrance",
+		Vector2i(2, 2),
+		DungeonMapGraphNodeKind.Value.ENTRANCE,
+		PathDirection.Value.EAST
+	)
+	var invalid_result := DungeonMapGraphBuilder.new(
+		PrototypePathPieceCatalog.new()
+	).validate(invalid_document)
+	_expect(
+		invalid_result.has_error(DungeonMapGraphBuilder.ERROR_ENTRANCE_BOUNDARY_REQUIRED),
+		"graph validation accepted an entrance away from the map boundary"
+	)
+
+	var document := DungeonMapGraphDocument.new()
+	document.grid_size = map_size
+	_add_path_node(
+		document,
+		&"entrance_path",
+		Vector2i(1, 2),
+		PrototypePathPieceCatalog.HORIZONTAL_ID
+	)
+	_add_path_marker(
+		document,
+		&"boundary_entrance",
+		Vector2i(0, 2),
+		DungeonMapGraphNodeKind.Value.ENTRANCE,
+		PathDirection.Value.EAST
+	)
+	var geometry := MapBattlePreviewGeometryBuilder.new(
+		PrototypePathPieceCatalog.new()
+	).build(document, 1.0)
+	var openings := geometry.get_boundary_openings()
+	_expect(openings.size() == 1, "boundary entrance did not create one open portal")
+	if openings.size() != 1:
+		return
+	_expect(
+		openings[0].get_end().x < 0.0,
+		"left-edge entrance portal did not extend beyond the map wall"
+	)
+	var pixels_per_cell := 20
+	var mask := DungeonExcavationMaskRasterizer.new().rasterize(
+		geometry,
+		pixels_per_cell
+	)
+	var pixels := mask.get_pixels_copy()
+	var opening_pixel := Vector2i(0, roundi(2.5 * pixels_per_cell))
+	_expect(
+		pixels[opening_pixel.y * mask.get_size().x + opening_pixel.x] \
+			== DungeonExcavationMaskRasterizer.BOUNDARY_OPENING_PIXEL,
+		"entrance edge was not encoded as an open wall portal"
+	)
+
+
 
 
 func _test_battle_one_unit_room_has_distinct_rounded_footprint() -> void:
@@ -1582,6 +1664,83 @@ func _test_battle_one_unit_room_has_distinct_rounded_footprint() -> void:
 		mask.is_excavated(top_center),
 		"rounded room mask removed the center of a room edge"
 	)
+
+func _test_objective_rooms_use_three_unit_battle_footprints() -> void:
+	var document := DungeonMapGraphDocument.new()
+	document.grid_size = Vector2i(10, 6)
+	_add_path_marker(
+		document,
+		&"objective_guard",
+		Vector2i(3, 3),
+		DungeonMapGraphNodeKind.Value.HERO_GUARD,
+		PathDirection.Value.EAST
+	)
+	_add_path_marker(
+		document,
+		&"objective_nest",
+		Vector2i(6, 3),
+		DungeonMapGraphNodeKind.Value.NEST,
+		PathDirection.Value.WEST
+	)
+	var geometry := MapBattlePreviewGeometryBuilder.new(
+		PrototypePathPieceCatalog.new()
+	).build(document, 1.0)
+	var rooms := geometry.get_rooms()
+	_expect(rooms.size() == 2, "battle geometry omitted an objective room")
+	if rooms.size() != 2:
+		return
+	_expect(
+		rooms[0].size.is_equal_approx(Vector2.ONE * 2.0)
+			and rooms[1].size.is_equal_approx(Vector2.ONE * 2.0),
+		"hero guard and nest do not use the three-unit room footprint"
+	)
+	_expect(
+		rooms[0].get_center().is_equal_approx(Vector2(3.5, 3.5))
+			and rooms[1].get_center().is_equal_approx(Vector2(6.5, 3.5)),
+		"objective room footprint changed its authored marker center"
+	)
+	var placement_policy := ObjectiveRoomPlacementPolicy.new()
+	_expect(
+		not placement_policy.can_place(document, Vector2i(0, 3)),
+		"objective room placement allowed a footprint outside the map"
+	)
+	_expect(
+		not placement_policy.can_place(document, Vector2i(4, 3)),
+		"objective room placement allowed overlapping the hero guard room"
+	)
+
+
+func _test_path_preview_adds_objective_room_passage() -> void:
+	var catalog := PrototypePathPieceCatalog.new()
+	var document := PrototypeDungeonMapGraphFactory.new(catalog).create()
+	var guard := document.get_node_by_kind(DungeonMapGraphNodeKind.Value.HERO_GUARD)
+	_expect(guard != null, "default map omitted the hero guard objective room")
+	if guard == null:
+		return
+	var preview_path_position := guard.grid_position + Vector2i(0, -2)
+	var canvas := MapEditorCanvas.new()
+	canvas.set_path_piece_catalog(catalog)
+	canvas.set_document(document)
+	var preview := canvas.create_path_change_preview_document(
+		preview_path_position,
+		DungeonMapGraphNodeKind.Value.PATH,
+		PrototypePathPieceCatalog.VERTICAL_ID
+	)
+	_expect(preview != null, "objective-room path preview document was not created")
+	if preview != null:
+		var preview_guard := preview.get_node_by_id(guard.id)
+		var has_north_passage := false
+		for connection in preview_guard.room_entrance_connections:
+			if connection.port_direction == PathDirection.Value.NORTH \
+				and connection.path_node_id == &"preview_path_node":
+				has_north_passage = true
+				break
+		_expect(
+			has_north_passage,
+			"path preview omitted the passage added to an objective room"
+		)
+	canvas.free()
+
 
 func _test_quarter_view_excavation_splits_render_layers() -> void:
 	var theme := load(
@@ -1793,6 +1952,9 @@ func _get_marker_connected_path_id(
 	marker_id: StringName
 ) -> StringName:
 	var marker := document.get_node_by_id(marker_id)
+	if marker != null and DungeonMapGraphNodeKind.is_objective_room(marker.kind) \
+		and RoomFootprint.is_valid_capacity(marker.room_capacity):
+		return marker.id
 	if marker == null or not DungeonMapGraphNodeKind.is_path_marker(marker.kind):
 		return marker_id
 	var path := document.get_path_node_at(
@@ -2114,17 +2276,31 @@ func _test_editor_scene_opens_with_valid_default_map() -> void:
 			document.dedicated_facility_zone == Rect2i(0, 0, 2, 15),
 			"default editor map does not expose the left-side dedicated facility zone"
 		)
-		var default_guard := document.get_path_marker_at(Vector2i(22, 7))
+		var default_guard := document.get_path_marker_at(Vector2i(20, 7))
 		var default_nest := document.get_path_marker_at(Vector2i(23, 7))
 		_expect(
 			default_guard != null \
 				and default_guard.kind == DungeonMapGraphNodeKind.Value.HERO_GUARD \
-				and default_guard.marker_connection_direction == PathDirection.Value.WEST,
-			"default hero guard marker is not placed immediately before the nest"
+				and default_guard.room_capacity == DungeonObjectiveRoomFootprint.CAPACITY \
+				and (not default_guard.room_entrance_connections.is_empty() \
+					or not RoomAdjacencyPolicy.new(
+						PrototypePathPieceCatalog.new()
+					).get_connected_directions(document, default_guard.id).is_empty()),
+			"default hero guard is not a three-unit objective room"
 		)
 		_expect(
-			default_nest != null and default_nest.kind == DungeonMapGraphNodeKind.Value.NEST,
-			"default nest marker moved from the right edge"
+			default_nest != null \
+				and default_nest.kind == DungeonMapGraphNodeKind.Value.NEST \
+				and default_nest.room_capacity == DungeonObjectiveRoomFootprint.CAPACITY,
+			"default nest is not a three-unit objective room near the right edge"
+		)
+		_expect(
+			not DungeonObjectiveRoomFootprint.get_subcell_rect(
+				default_guard.grid_position
+			).intersects(DungeonObjectiveRoomFootprint.get_subcell_rect(
+				default_nest.grid_position
+			)),
+			"default hero guard and nest objective rooms overlap"
 		)
 		var validation := DungeonMapGraphBuilder.new(PrototypePathPieceCatalog.new()).validate(document)
 		_expect(validation.is_valid(), "default editor map must be valid: %s" % [validation.get_errors()])
@@ -2653,6 +2829,12 @@ func _test_editor_scene_opens_with_valid_default_map() -> void:
 	var node_kind_buttons: Array[NodeKindPaletteButton] = []
 	_collect_node_kind_buttons(editor, node_kind_buttons)
 	_expect(node_kind_buttons.size() == 4, "node list must display entrance, hero, nest, and facility nodes")
+	for node_kind_button in node_kind_buttons:
+		if DungeonMapGraphNodeKind.is_objective_room(node_kind_button.get_kind()):
+			_expect(
+				node_kind_button.disabled,
+				"an already placed objective room remained available for duplicate placement"
+			)
 	var selection_buttons: Array[SelectionPaletteButton] = []
 	_collect_selection_buttons(editor, selection_buttons)
 	_expect(selection_buttons.size() == 1, "node list must display one selection and editing tool")
@@ -2722,7 +2904,20 @@ func _test_editor_scene_opens_with_valid_default_map() -> void:
 		)
 		canvas.set_selected_positions([])
 
-	var standalone_marker_position := Vector2i(1, 1)
+	var rejected_interior_entrance_position := Vector2i(2, 2)
+	editor.call("_on_special_node_selected", DungeonMapGraphNodeKind.Value.ENTRANCE)
+	editor.call(
+		"_on_canvas_cell_pressed",
+		rejected_interior_entrance_position,
+		rejected_interior_entrance_position * 2,
+		false
+	)
+	_expect(
+		document.get_path_marker_at(rejected_interior_entrance_position) == null,
+		"map editor placed an entrance away from the map boundary"
+	)
+
+	var standalone_marker_position := Vector2i(0, 1)
 	var standalone_connection_position := standalone_marker_position + Vector2i.RIGHT
 	editor.call("_on_path_piece_selected", PrototypePathPieceCatalog.HORIZONTAL_ID)
 	editor.call(

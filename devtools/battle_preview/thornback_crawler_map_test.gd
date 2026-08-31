@@ -8,6 +8,8 @@ const SQUAD_ROUTE_INDICES: Array[int] = [0, 1, 2, 1]
 const SQUAD_SPAWN_DELAYS: Array[float] = [0.0, 0.8, 1.6, 3.4]
 const MOVE_SPEED_IN_CELLS := 2.6
 const ATTACK_DURATION := 1.04
+const HIT_EFFECT_DELAY := 0.58
+const HIT_EFFECT_DURATION := ThornbackCrawlerSpriteRenderer.HIT_EFFECT_DURATION
 const LOOP_DELAY := 1.25
 const PREVIEW_PADDING := 24.0
 const TARGET_RADIUS := 13.0
@@ -86,6 +88,14 @@ func get_route_count() -> int:
 
 func get_completed_attack_count() -> int:
 	return _completed_attack_count
+
+
+func get_active_hit_effect_count() -> int:
+	var result := 0
+	for actor in _actors:
+		if actor.is_visible() and _hit_progress_for_actor(actor) > 0.0:
+			result += 1
+	return result
 
 
 func get_actor_map_positions() -> Array[Vector2]:
@@ -289,7 +299,9 @@ func _draw_actors(render_rect: Rect2) -> void:
 			_attack_cooldown_for_frame(actor),
 			_elapsed_time,
 			screen_direction,
-			visual_scale
+			visual_scale,
+			_hit_progress_for_actor(actor),
+			-screen_direction
 		)
 
 
@@ -309,3 +321,16 @@ func _attack_cooldown_for_frame(actor: ThornbackCrawlerMapActorState) -> float:
 			return 0.08
 		_:
 			return 1.20
+
+
+func _hit_progress_for_actor(actor: ThornbackCrawlerMapActorState) -> float:
+	if not actor.is_attacking():
+		return 0.0
+	var local_attack_time := maxf(
+		0.0,
+		actor.squad.attack_elapsed - float(actor.member_index) * 0.04
+	)
+	var hit_elapsed := local_attack_time - HIT_EFFECT_DELAY
+	if hit_elapsed < 0.0 or hit_elapsed >= HIT_EFFECT_DURATION:
+		return 0.0
+	return 1.0 - hit_elapsed / HIT_EFFECT_DURATION

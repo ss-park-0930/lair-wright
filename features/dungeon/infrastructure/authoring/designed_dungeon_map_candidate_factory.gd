@@ -1,9 +1,9 @@
 class_name DesignedDungeonMapCandidateFactory
 extends RefCounted
 
-const GRID_SIZE := Vector2i(24, 15)
+const GRID_SIZE := Vector2i(25, 15)
 const DEFENSE_ROW := 7
-const HERO_GUARD_COLUMN := 22
+const HERO_GUARD_COLUMN := 20
 const NEST_COLUMN := 23
 const DEDICATED_FACILITY_ZONE := Rect2i(0, 0, 2, GRID_SIZE.y)
 
@@ -26,7 +26,7 @@ func create_folded_front() -> DungeonMapGraphDocument:
 	_add_segment(positions, Vector2i(16, 5), Vector2i(16, 11))
 	_add_segment(positions, Vector2i(16, 5), Vector2i(20, 5))
 	_add_segment(positions, Vector2i(20, 5), Vector2i(20, 7))
-	_add_segment(positions, Vector2i(20, 7), Vector2i(HERO_GUARD_COLUMN, 7))
+	_add_segment(positions, Vector2i(20, 7), Vector2i(NEST_COLUMN - 1, 7))
 	return _create_document(
 		&"stage.folded_front",
 		&"STAGE_FOLDED_FRONT_NAME",
@@ -47,7 +47,7 @@ func create_twin_galleries() -> DungeonMapGraphDocument:
 	_add_segment(positions, Vector2i(18, 4), Vector2i(18, 7))
 	_add_segment(positions, Vector2i(18, 4), Vector2i(21, 4))
 	_add_segment(positions, Vector2i(21, 4), Vector2i(21, 7))
-	_add_segment(positions, Vector2i(21, 7), Vector2i(HERO_GUARD_COLUMN, 7))
+	_add_segment(positions, Vector2i(21, 7), Vector2i(NEST_COLUMN - 1, 7))
 	return _create_document(
 		&"stage.twin_galleries",
 		&"STAGE_TWIN_GALLERIES_NAME",
@@ -69,12 +69,11 @@ func create_spiral_bulwark() -> DungeonMapGraphDocument:
 	_add_segment(positions, Vector2i(10, 9), Vector2i(16, 9))
 	_add_segment(positions, Vector2i(10, 7), Vector2i(10, 9))
 	_add_segment(positions, Vector2i(10, 7), Vector2i(12, 7))
+	_add_segment(positions, Vector2i(12, 7), Vector2i(NEST_COLUMN - 1, 7))
 	return _create_document(
 		&"stage.spiral_bulwark",
 		&"STAGE_SPIRAL_BULWARK_NAME",
-		positions,
-		Vector2i(12, 7),
-		Vector2i(13, 7)
+		positions
 	)
 
 
@@ -105,8 +104,7 @@ func _create_document(
 	document.dedicated_facility_zone = DEDICATED_FACILITY_ZONE
 	for position in path_positions:
 		document.nodes.append(_create_path_node(position, path_positions))
-	_add_path_markers(document, hero_guard_position, nest_position)
-	return document
+	return _add_path_markers(document, hero_guard_position, nest_position)
 
 
 func _create_path_node(
@@ -136,7 +134,7 @@ func _add_path_markers(
 	document: DungeonMapGraphDocument,
 	hero_guard_position: Vector2i,
 	nest_position: Vector2i
-) -> void:
+) -> DungeonMapGraphDocument:
 	_add_path_marker(
 		document,
 		&"entrance",
@@ -144,20 +142,26 @@ func _add_path_markers(
 		DungeonMapGraphNodeKind.Value.ENTRANCE,
 		PathDirection.Value.EAST
 	)
-	_add_path_marker(
+	var planner := RoomPlacementPlanner.new(_path_piece_catalog)
+	var with_guard := planner.create_document(
 		document,
-		&"hero_guard",
 		hero_guard_position,
-		DungeonMapGraphNodeKind.Value.HERO_GUARD,
-		PathDirection.Value.WEST
+		DungeonObjectiveRoomFootprint.get_anchor_subcell(hero_guard_position),
+		DungeonObjectiveRoomFootprint.CAPACITY,
+		&"hero_guard",
+		DungeonMapGraphNodeKind.Value.HERO_GUARD
 	)
-	_add_path_marker(
-		document,
-		&"nest",
+	assert(with_guard != null, "designed hero guard room must be placeable")
+	var with_nest := planner.create_document(
+		with_guard,
 		nest_position,
-		DungeonMapGraphNodeKind.Value.NEST,
-		PathDirection.Value.WEST
+		DungeonObjectiveRoomFootprint.get_anchor_subcell(nest_position),
+		DungeonObjectiveRoomFootprint.CAPACITY,
+		&"nest",
+		DungeonMapGraphNodeKind.Value.NEST
 	)
+	assert(with_nest != null, "designed nest room must be placeable")
+	return with_nest
 
 
 func _add_path_marker(

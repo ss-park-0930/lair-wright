@@ -1,6 +1,10 @@
 class_name DungeonMapGraphBuilder
 extends RefCounted
 
+const ENTRANCE_BOUNDARY_POLICY := preload(
+	"res://features/dungeon/infrastructure/authoring/entrance_boundary_policy.gd"
+)
+
 const ERROR_MAP_ID_REQUIRED := &"graph_map_id_required"
 const ERROR_DISPLAY_NAME_KEY_REQUIRED := &"graph_display_name_key_required"
 const ERROR_NODE_ID_REQUIRED := &"graph_node_id_required"
@@ -19,6 +23,7 @@ const ERROR_FACILITY_OVERLAPS_PATH := &"graph_facility_overlaps_path"
 const ERROR_DEDICATED_FACILITY_ZONE_OUT_OF_BOUNDS := &"graph_dedicated_facility_zone_out_of_bounds"
 const ERROR_PATH_MARKER_DIRECTION_INVALID := &"graph_path_marker_direction_invalid"
 const ERROR_PATH_MARKER_DISCONNECTED := &"graph_path_marker_disconnected"
+const ERROR_ENTRANCE_BOUNDARY_REQUIRED := &"graph_entrance_boundary_required"
 const ERROR_ENTRANCE_REQUIRED := &"graph_entrance_required"
 const ERROR_HERO_GUARD_REQUIRED := &"graph_hero_guard_required"
 const ERROR_NEST_REQUIRED := &"graph_nest_required"
@@ -104,6 +109,8 @@ func validate(document: DungeonMapGraphDocument) -> DungeonMapGraphValidationRes
 	var entrance_positions: Array[Vector2i] = []
 	var hero_guard_position := Vector2i(-1, -1)
 	var nest_position := Vector2i(-1, -1)
+	var hero_guard: DungeonMapGraphNodeDocument = null
+	var nest: DungeonMapGraphNodeDocument = null
 	var hero_guard_count := 0
 	var nest_count := 0
 	for node in document.nodes:
@@ -113,10 +120,16 @@ func validate(document: DungeonMapGraphDocument) -> DungeonMapGraphValidationRes
 					_path_marker_connection_policy.get_connected_path_position(node)
 				)
 			DungeonMapGraphNodeKind.Value.HERO_GUARD:
-				hero_guard_position = _path_marker_connection_policy.get_connected_path_position(node)
+				hero_guard = node
+				hero_guard_position = _get_first_reachable_path_position(document, node) \
+					if _is_valid_room(node) \
+					else _path_marker_connection_policy.get_connected_path_position(node)
 				hero_guard_count += 1
 			DungeonMapGraphNodeKind.Value.NEST:
-				nest_position = _path_marker_connection_policy.get_connected_path_position(node)
+				nest = node
+				nest_position = _get_first_reachable_path_position(document, node) \
+					if _is_valid_room(node) \
+					else _path_marker_connection_policy.get_connected_path_position(node)
 				nest_count += 1
 		if not _is_traversable(node):
 			continue
@@ -127,15 +140,15 @@ func validate(document: DungeonMapGraphDocument) -> DungeonMapGraphValidationRes
 
 	if entrance_positions.is_empty():
 		_append_error(errors, ERROR_ENTRANCE_REQUIRED)
-	if hero_guard_position == Vector2i(-1, -1):
+	if hero_guard == null:
 		_append_error(errors, ERROR_HERO_GUARD_REQUIRED)
-	if nest_position == Vector2i(-1, -1):
+	if nest == null:
 		_append_error(errors, ERROR_NEST_REQUIRED)
 	if hero_guard_count > 1:
 		_append_error(errors, ERROR_HERO_GUARD_DUPLICATED)
 	if nest_count > 1:
 		_append_error(errors, ERROR_NEST_DUPLICATED)
-	if entrance_positions.is_empty() or hero_guard_position == Vector2i(-1, -1) or nest_position == Vector2i(-1, -1):
+	if entrance_positions.is_empty() or hero_guard == null or nest == null:
 		return DungeonMapGraphValidationResult.new(errors, invalid_positions)
 
 	var layout := DungeonPathLayoutState.new(
@@ -154,8 +167,8 @@ func validate(document: DungeonMapGraphDocument) -> DungeonMapGraphValidationRes
 	_validate_required_graph_paths(
 		document,
 		entrance_positions,
-		hero_guard_position,
-		nest_position,
+		hero_guard,
+		nest,
 		errors,
 		invalid_positions
 	)
@@ -231,28 +244,44 @@ func _validate_dedicated_facility_zone(
 func _validate_required_graph_paths(
 	document: DungeonMapGraphDocument,
 	entrance_positions: Array[Vector2i],
-	hero_guard_position: Vector2i,
-	nest_position: Vector2i,
+	hero_guard: DungeonMapGraphNodeDocument,
+	nest: DungeonMapGraphNodeDocument,
 	errors: Array[StringName],
 	invalid_positions: Array[Vector2i]
 ) -> void:
-	var hero_guard := document.get_path_node_at(hero_guard_position)
-	var nest := document.get_path_node_at(nest_position)
 	if hero_guard == null or nest == null:
 		return
 	for entrance_position in entrance_positions:
 		var entrance := document.get_path_node_at(entrance_position)
 		if entrance == null:
 			continue
-		if not _has_graph_path(document, entrance.id, nest.id, &""):
+		var hero_target_id := hero_guard.id
+		var nest_target_id := nest.id
+		var excluded_hero_id := hero_guard.id
+		if not _is_valid_room(hero_guard):
+			var hero_path := document.get_path_node_at(
+				_path_marker_connection_policy.get_connected_path_position(hero_guard)
+			)
+			if hero_path == null:
+				continue
+			hero_target_id = hero_path.id
+			excluded_hero_id = hero_path.id
+		if not _is_valid_room(nest):
+			var nest_path := document.get_path_node_at(
+				_path_marker_connection_policy.get_connected_path_position(nest)
+			)
+			if nest_path == null:
+				continue
+			nest_target_id = nest_path.id
+		if not _has_graph_path(document, entrance.id, nest_target_id, &""):
 			_append_error(errors, DungeonPathLayoutValidator.ERROR_ENTRANCE_DISCONNECTED)
 			_append_position(invalid_positions, entrance_position)
-		if not _has_graph_path(document, entrance.id, hero_guard.id, &""):
+		if not _has_graph_path(document, entrance.id, hero_target_id, &""):
 			_append_error(errors, DungeonPathLayoutValidator.ERROR_HERO_GUARD_UNREACHABLE)
-			_append_position(invalid_positions, hero_guard_position)
-		if _has_graph_path(document, entrance.id, nest.id, hero_guard.id):
+			_append_position(invalid_positions, hero_guard.grid_position)
+		if _has_graph_path(document, entrance.id, nest_target_id, excluded_hero_id):
 			_append_error(errors, DungeonPathLayoutValidator.ERROR_NEST_BYPASSES_HERO)
-			_append_position(invalid_positions, hero_guard_position)
+			_append_position(invalid_positions, hero_guard.grid_position)
 
 
 func _has_graph_path(
@@ -289,7 +318,7 @@ func _is_route_node(document: DungeonMapGraphDocument, node_id: StringName) -> b
 	var node := document.get_node_by_id(node_id)
 	return node != null and (
 		DungeonMapGraphNodeKind.is_path_node(node.kind) \
-		or node.kind == DungeonMapGraphNodeKind.Value.ROOM
+		or DungeonMapGraphNodeKind.is_room_node(node.kind)
 	)
 
 
@@ -318,11 +347,16 @@ func _validate_nodes(
 		if _is_traversable(node) and not _path_piece_catalog.has_definition(node.path_piece_id):
 			_append_error(errors, ERROR_PATH_PIECE_UNKNOWN)
 			_append_position(invalid_positions, node.grid_position)
-		if node.kind == DungeonMapGraphNodeKind.Value.ROOM \
-			and node.room_capacity not in PackedInt32Array([1, 3, 5]):
+		var requires_room_capacity := node.kind == DungeonMapGraphNodeKind.Value.ROOM \
+			or (DungeonMapGraphNodeKind.is_objective_room(node.kind) \
+				and node.room_capacity != 0)
+		if requires_room_capacity and not RoomFootprint.is_valid_capacity(
+			node.room_capacity
+		):
 			_append_error(errors, ERROR_ROOM_CAPACITY_INVALID)
 			_append_position(invalid_positions, node.grid_position)
-		elif node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+		elif DungeonMapGraphNodeKind.is_room_node(node.kind) \
+			and RoomFootprint.is_valid_capacity(node.room_capacity):
 			var room_anchor := RoomFootprint.resolve_anchor_subcell(
 				node.grid_position,
 				node.room_subcell_position
@@ -357,6 +391,15 @@ func _validate_path_markers(
 	for marker in document.nodes:
 		if not DungeonMapGraphNodeKind.is_path_marker(marker.kind):
 			continue
+		if _is_valid_room(marker):
+			continue
+		if marker.kind == DungeonMapGraphNodeKind.Value.ENTRANCE \
+			and not ENTRANCE_BOUNDARY_POLICY.is_on_boundary(
+				marker.grid_position,
+				document.grid_size
+			):
+			_append_error(errors, ERROR_ENTRANCE_BOUNDARY_REQUIRED)
+			_append_position(invalid_positions, marker.grid_position)
 		if not PathDirection.is_valid(marker.marker_connection_direction):
 			_append_error(errors, ERROR_PATH_MARKER_DIRECTION_INVALID)
 			_append_position(invalid_positions, marker.grid_position)
@@ -515,6 +558,8 @@ func _collect_allowed_terminal_ports(document: DungeonMapGraphDocument) -> Array
 			if port not in result:
 				result.append(port)
 	for marker in document.nodes:
+		if _is_valid_room(marker):
+			continue
 		if not _path_marker_connection_policy.is_marker_connected(document, marker):
 			continue
 		var marker_port := _path_marker_connection_policy.get_terminal_port(marker)
@@ -522,8 +567,34 @@ func _collect_allowed_terminal_ports(document: DungeonMapGraphDocument) -> Array
 			result.append(marker_port)
 	return result
 func _is_valid_room(node: DungeonMapGraphNodeDocument) -> bool:
-	return node.kind == DungeonMapGraphNodeKind.Value.ROOM \
+	return DungeonMapGraphNodeKind.is_room_node(node.kind) \
 		and node.room_capacity in PackedInt32Array([1, 3, 5])
+
+
+func _get_first_reachable_path_position(
+	document: DungeonMapGraphDocument,
+	room: DungeonMapGraphNodeDocument
+) -> Vector2i:
+	var visited: Array[StringName] = [room.id]
+	var queue: Array[StringName] = [room.id]
+	var cursor := 0
+	while cursor < queue.size():
+		var current_id := queue[cursor]
+		cursor += 1
+		var current := document.get_node_by_id(current_id)
+		if current != null and DungeonMapGraphNodeKind.is_path_node(current.kind):
+			return current.grid_position
+		for edge in document.edges:
+			var neighbor_id: StringName = &""
+			if edge.from_node_id == current_id:
+				neighbor_id = edge.to_node_id
+			elif edge.to_node_id == current_id:
+				neighbor_id = edge.from_node_id
+			if neighbor_id.is_empty() or neighbor_id in visited:
+				continue
+			visited.append(neighbor_id)
+			queue.append(neighbor_id)
+	return Vector2i(-1, -1)
 
 
 func _find_path_node_index_at(document: DungeonMapGraphDocument, grid_position: Vector2i) -> int:

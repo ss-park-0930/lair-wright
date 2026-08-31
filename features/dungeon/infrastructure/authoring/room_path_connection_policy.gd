@@ -12,7 +12,8 @@ func _init(path_piece_catalog: PathPieceCatalog) -> void:
 
 
 func get_port_point(room: DungeonMapGraphNodeDocument, direction: int) -> Vector2:
-	if room == null or room.kind != DungeonMapGraphNodeKind.Value.ROOM \
+	if room == null or not DungeonMapGraphNodeKind.is_room_node(room.kind) \
+		or not RoomFootprint.is_valid_capacity(room.room_capacity) \
 		or not PathDirection.is_valid(direction):
 		return Vector2(-1.0, -1.0)
 	var anchor := RoomFootprint.resolve_anchor_subcell(
@@ -68,7 +69,8 @@ func can_connect(
 	path_node: DungeonMapGraphNodeDocument
 ) -> bool:
 	if room == null or path_node == null or not PathDirection.is_valid(port_direction) \
-		or room.kind != DungeonMapGraphNodeKind.Value.ROOM \
+		or not DungeonMapGraphNodeKind.is_room_node(room.kind) \
+		or not RoomFootprint.is_valid_capacity(room.room_capacity) \
 		or not DungeonMapGraphNodeKind.is_path_node(path_node.kind):
 		return false
 	for connection in room.room_entrance_connections:
@@ -119,7 +121,8 @@ func get_direction_to_path(
 	path_node: DungeonMapGraphNodeDocument
 ) -> int:
 	if room == null or path_node == null \
-		or room.kind != DungeonMapGraphNodeKind.Value.ROOM \
+		or not DungeonMapGraphNodeKind.is_room_node(room.kind) \
+		or not RoomFootprint.is_valid_capacity(room.room_capacity) \
 		or not DungeonMapGraphNodeKind.is_path_node(path_node.kind):
 		return 0
 	for direction in PathDirection.get_all_values():

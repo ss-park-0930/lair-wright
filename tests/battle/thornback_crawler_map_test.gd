@@ -47,8 +47,13 @@ func _run() -> void:
 	var first_visible_position := Vector2.ZERO
 	var captured_first_position := false
 	var moved := false
+	var maximum_active_hit_effect_count := 0
 	for step in range(720):
 		demo.advance_simulation(1.0 / 60.0)
+		maximum_active_hit_effect_count = maxi(
+			maximum_active_hit_effect_count,
+			demo.get_active_hit_effect_count()
+		)
 		var positions := demo.get_actor_map_positions()
 		maximum_visible_actor_count = maxi(maximum_visible_actor_count, positions.size())
 		if not positions.is_empty():
@@ -72,6 +77,10 @@ func _run() -> void:
 	_expect(
 		demo.get_completed_attack_count() > 0,
 		"thornback crawlers did not stop and complete a room attack"
+	)
+	_expect(
+		maximum_active_hit_effect_count > 0,
+		"thornback crawlers did not display the presentation-only hit effect"
 	)
 	demo.queue_free()
 	await process_frame

@@ -2,8 +2,8 @@ class_name MapBattlePreviewCanvas
 extends Control
 
 const PREVIEW_PADDING := 20.0
-const MARKER_RADIUS := 18.0
 const ROOM_MARKER_RADIUS := 14.0
+const OBJECTIVE_ICON_SIZE := 46.0
 const MAX_CACHE_ENTRIES := 6
 const LOADING_SPINNER_RADIUS := 24.0
 
@@ -287,23 +287,62 @@ func _draw_room_capacity_markers(render_rect: Rect2) -> void:
 
 func _draw_map_markers(render_rect: Rect2) -> void:
 	for node in _document.nodes:
-		if not DungeonMapGraphNodeKind.is_path_marker(node.kind):
+		if not DungeonMapGraphNodeKind.is_path_marker(node.kind) \
+			and not DungeonMapGraphNodeKind.is_objective_room(node.kind):
 			continue
-		var center := _project_to_render_rect(
-			Vector2(node.grid_position) + Vector2.ONE * 0.5,
-			render_rect
+		if node.kind == DungeonMapGraphNodeKind.Value.ENTRANCE:
+			_draw_entrance_arrow(node, render_rect)
+			continue
+		var anchor := RoomFootprint.resolve_anchor_subcell(
+			node.grid_position,
+			node.room_subcell_position
 		)
-		var color := Color("4aa3df")
-		var label := "E"
-		if node.kind == DungeonMapGraphNodeKind.Value.HERO_GUARD:
-			color = Color("e0645b")
-			label = "H"
-		elif node.kind == DungeonMapGraphNodeKind.Value.NEST:
-			color = Color("e8b84e")
-			label = "N"
-		draw_circle(center + Vector2(2.0, 4.0), MARKER_RADIUS + 2.0, Color(0.0, 0.0, 0.0, 0.7))
-		draw_circle(center, MARKER_RADIUS, color)
-		_draw_centered_text(center, label, Color("18130e"), 20)
+		var side := float(RoomFootprint.get_side_in_subcells(node.room_capacity))
+		var room_center := (Vector2(anchor) + Vector2.ONE * side * 0.5) \
+			/ float(RoomFootprint.SUBCELLS_PER_MAP_CELL)
+		var center := _project_to_render_rect(room_center, render_rect)
+		MapObjectiveRoomIconRenderer.draw_icon(
+			self,
+			center,
+			OBJECTIVE_ICON_SIZE,
+			node.kind
+		)
+
+
+func _draw_entrance_arrow(
+	entrance: DungeonMapGraphNodeDocument,
+	render_rect: Rect2
+) -> void:
+	if not PathDirection.is_valid(entrance.marker_connection_direction):
+		return
+	var forward := Vector2(
+		PathDirection.get_offset(entrance.marker_connection_direction)
+	).normalized()
+	var side := Vector2(-forward.y, forward.x)
+	var center := Vector2(entrance.grid_position) + Vector2.ONE * 0.5
+	var tail := center - forward * 0.3
+	var neck := center + forward * 0.06
+	var tip := center + forward * 0.36
+	var arrow_map_points := PackedVector2Array([
+		tail - side * 0.07,
+		neck - side * 0.07,
+		neck - side * 0.18,
+		tip,
+		neck + side * 0.18,
+		neck + side * 0.07,
+		tail + side * 0.07,
+	])
+	var arrow_points := PackedVector2Array()
+	for point in arrow_map_points:
+		arrow_points.append(_project_to_render_rect(point, render_rect))
+	var shadow_points := PackedVector2Array()
+	for point in arrow_points:
+		shadow_points.append(point + Vector2(2.0, 3.0))
+	draw_colored_polygon(shadow_points, Color(0.0, 0.0, 0.0, 0.7))
+	draw_colored_polygon(arrow_points, Color("59b8e8"))
+	var outline := arrow_points.duplicate()
+	outline.append(arrow_points[0])
+	draw_polyline(outline, Color("d9f3ff"), 2.0, true)
 
 
 func _project_to_render_rect(map_point: Vector2, render_rect: Rect2) -> Vector2:

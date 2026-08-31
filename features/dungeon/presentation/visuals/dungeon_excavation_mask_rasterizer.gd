@@ -2,6 +2,8 @@ class_name DungeonExcavationMaskRasterizer
 extends RefCounted
 
 const ROOM_CORNER_RADIUS_IN_CELLS := 0.14
+const EXCAVATED_PIXEL := 255
+const BOUNDARY_OPENING_PIXEL := 160
 
 func rasterize(
 	geometry: DungeonExcavationGeometry,
@@ -19,7 +21,9 @@ func rasterize(
 	for room in geometry.get_rooms():
 		_rasterize_room(pixels, pixel_size, room, resolution)
 	for segment in geometry.get_segments():
-		_rasterize_segment(pixels, pixel_size, segment, resolution)
+		_rasterize_segment(pixels, pixel_size, segment, resolution, EXCAVATED_PIXEL)
+	for opening in geometry.get_boundary_openings():
+		_rasterize_segment(pixels, pixel_size, opening, resolution, BOUNDARY_OPENING_PIXEL)
 	return DungeonExcavationMask.new(pixel_size, resolution, pixels)
 
 
@@ -58,7 +62,8 @@ func _rasterize_segment(
 	pixels: PackedByteArray,
 	pixel_size: Vector2i,
 	segment: DungeonExcavationSegment,
-	resolution: int
+	resolution: int,
+	pixel_value: int
 ) -> void:
 	var start := segment.get_start() * resolution
 	var end := segment.get_end() * resolution
@@ -78,4 +83,4 @@ func _rasterize_segment(
 			var projection := clampf((point - start).dot(delta) / length_squared, 0.0, 1.0)
 			var closest := start + delta * projection
 			if point.distance_squared_to(closest) <= radius_squared:
-				pixels[y * pixel_size.x + x] = 255
+				pixels[y * pixel_size.x + x] = pixel_value

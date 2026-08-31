@@ -1,13 +1,13 @@
 class_name PrototypeDungeonMapGraphFactory
 extends RefCounted
 
-const GRID_SIZE := Vector2i(24, 15)
+const GRID_SIZE := Vector2i(25, 15)
 const MAIN_ROW := 7
 const UPPER_ROW := 3
 const LOWER_ROW := 11
 const FIRST_LOOP_COLUMN := 2
 const LAST_LOOP_COLUMN := 18
-const HERO_GUARD_POSITION := Vector2i(22, MAIN_ROW)
+const HERO_GUARD_POSITION := Vector2i(20, MAIN_ROW)
 const NEST_POSITION := Vector2i(23, MAIN_ROW)
 const CONNECTOR_COLUMNS: PackedInt32Array = [2, 6, 10, 14, 18]
 const DEDICATED_FACILITY_ZONE := Rect2i(0, 0, 2, GRID_SIZE.y)
@@ -28,13 +28,12 @@ func create() -> DungeonMapGraphDocument:
 	var path_positions := _collect_path_positions()
 	for position in path_positions:
 		document.nodes.append(_create_path_node(position, path_positions))
-	_add_path_markers(document)
-	return document
+	return _add_path_markers(document)
 
 
 func _collect_path_positions() -> Array[Vector2i]:
 	var positions: Array[Vector2i] = []
-	for x in range(1, GRID_SIZE.x - 1):
+	for x in range(1, NEST_POSITION.x):
 		_append_unique(positions, Vector2i(x, MAIN_ROW))
 	for x in range(FIRST_LOOP_COLUMN, LAST_LOOP_COLUMN + 1):
 		_append_unique(positions, Vector2i(x, UPPER_ROW))
@@ -71,7 +70,7 @@ func _create_path_node(
 	return node
 
 
-func _add_path_markers(document: DungeonMapGraphDocument) -> void:
+func _add_path_markers(document: DungeonMapGraphDocument) -> DungeonMapGraphDocument:
 	_add_path_marker(
 		document,
 		&"entrance",
@@ -79,20 +78,26 @@ func _add_path_markers(document: DungeonMapGraphDocument) -> void:
 		DungeonMapGraphNodeKind.Value.ENTRANCE,
 		PathDirection.Value.EAST
 	)
-	_add_path_marker(
+	var planner := RoomPlacementPlanner.new(_path_piece_catalog)
+	var with_guard := planner.create_document(
 		document,
-		&"hero_guard",
 		HERO_GUARD_POSITION,
-		DungeonMapGraphNodeKind.Value.HERO_GUARD,
-		PathDirection.Value.WEST
+		DungeonObjectiveRoomFootprint.get_anchor_subcell(HERO_GUARD_POSITION),
+		DungeonObjectiveRoomFootprint.CAPACITY,
+		&"hero_guard",
+		DungeonMapGraphNodeKind.Value.HERO_GUARD
 	)
-	_add_path_marker(
-		document,
-		&"nest",
+	assert(with_guard != null, "default hero guard room must be placeable")
+	var with_nest := planner.create_document(
+		with_guard,
 		NEST_POSITION,
-		DungeonMapGraphNodeKind.Value.NEST,
-		PathDirection.Value.WEST
+		DungeonObjectiveRoomFootprint.get_anchor_subcell(NEST_POSITION),
+		DungeonObjectiveRoomFootprint.CAPACITY,
+		&"nest",
+		DungeonMapGraphNodeKind.Value.NEST
 	)
+	assert(with_nest != null, "default nest room must be placeable")
+	return with_nest
 
 
 func _add_path_marker(

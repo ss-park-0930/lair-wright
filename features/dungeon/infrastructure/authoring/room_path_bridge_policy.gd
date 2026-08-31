@@ -17,11 +17,13 @@ func get_connections(document: DungeonMapGraphDocument) -> Array[RoomPathBridgeC
 		return result
 	for first_index in range(document.nodes.size()):
 		var first := document.nodes[first_index]
-		if first.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(first.kind) \
+			or not RoomFootprint.is_valid_capacity(first.room_capacity):
 			continue
 		for second_index in range(first_index + 1, document.nodes.size()):
 			var second := document.nodes[second_index]
-			if second.kind != DungeonMapGraphNodeKind.Value.ROOM:
+			if not DungeonMapGraphNodeKind.is_room_node(second.kind) \
+				or not RoomFootprint.is_valid_capacity(second.room_capacity):
 				continue
 			var connection := _find_connection(document, first, second)
 			if connection != null and not _is_suppressed(document, connection):

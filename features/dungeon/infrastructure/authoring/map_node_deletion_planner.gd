@@ -34,7 +34,7 @@ func create_document(
 		return preview
 	if DungeonMapGraphNodeKind.is_path_node(removed_node.kind):
 		_path_piece_auto_connector.disconnect_removed_piece(preview, removed_node)
-	if removed_node.kind == DungeonMapGraphNodeKind.Value.ROOM:
+	if DungeonMapGraphNodeKind.is_room_node(removed_node.kind):
 		_remove_room_passage_suppressions(preview, removed_node.id)
 	_room_path_bridge_policy.connect_rooms_to_paths(preview)
 	return preview
@@ -45,7 +45,7 @@ func _detach_room_connections(
 	path_node_id: StringName
 ) -> void:
 	for room in document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind):
 			continue
 		for index in range(room.room_entrance_connections.size() - 1, -1, -1):
 			if room.room_entrance_connections[index].path_node_id == path_node_id:

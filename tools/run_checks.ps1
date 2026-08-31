@@ -40,6 +40,30 @@ Invoke-GodotCheck -Label "Domain foundation" -Arguments @(
     "--headless", "--path", $projectRoot,
     "--script", "res://tests/balance/domain_foundation_test.gd"
 )
+Invoke-GodotCheck -Label "Battle unit state" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/battle_unit_state_test.gd"
+)
+Invoke-GodotCheck -Label "Battle squad simulation" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/battle_simulation_squad_test.gd"
+)
+Invoke-GodotCheck -Label "Battle attack range precision" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/battle_simulation_attack_range_precision_test.gd"
+)
+Invoke-GodotCheck -Label "Monster squad battle scene" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/monster_squad_battle_scene_test.gd"
+)
+Invoke-GodotCheck -Label "Monster squad spider attack visibility" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/monster_squad_spider_attack_audit_test.gd"
+)
+Invoke-GodotCheck -Label "Thornback crawler v2 sprite sheet" -Arguments @(
+    "--headless", "--path", $projectRoot,
+    "--script", "res://tests/battle/thornback_crawler_v2_sheet_test.gd"
+)
 Invoke-GodotCheck -Label "Dungeon map" -Arguments @(
     "--headless", "--path", $projectRoot,
     "--script", "res://tests/dungeon/dungeon_map_test.gd"

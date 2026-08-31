@@ -27,9 +27,11 @@ func create_document(
 	grid_position: Vector2i,
 	room_anchor: Vector2i,
 	room_capacity: int,
-	room_id: StringName
+	room_id: StringName,
+	room_kind: DungeonMapGraphNodeKind.Value = DungeonMapGraphNodeKind.Value.ROOM
 ) -> DungeonMapGraphDocument:
 	if document == null or room_id.is_empty() \
+		or not DungeonMapGraphNodeKind.is_room_node(room_kind) \
 		or not RoomFootprint.is_inside_map(room_anchor, room_capacity, document.grid_size):
 		return null
 	var preview := document.duplicate_document()
@@ -39,7 +41,7 @@ func create_document(
 	var room := DungeonMapGraphNodeDocument.new()
 	room.id = room_id
 	room.grid_position = grid_position
-	room.kind = DungeonMapGraphNodeKind.Value.ROOM
+	room.kind = room_kind
 	room.room_capacity = room_capacity
 	room.room_subcell_position = room_anchor
 	var removed_paths: Array[DungeonMapGraphNodeDocument] = []
@@ -131,7 +133,7 @@ func create_document(
 
 func _reconcile_room_connections(document: DungeonMapGraphDocument) -> bool:
 	for room in document.nodes:
-		if room.kind != DungeonMapGraphNodeKind.Value.ROOM:
+		if not DungeonMapGraphNodeKind.is_room_node(room.kind):
 			continue
 		var adjacent_directions := _adjacency_policy.get_connected_directions(
 			document,
@@ -454,6 +456,8 @@ func _find_connected_marker(
 		return null
 	for marker in document.nodes:
 		if not DungeonMapGraphNodeKind.is_path_marker(marker.kind) \
+			or (DungeonMapGraphNodeKind.is_objective_room(marker.kind) \
+				and RoomFootprint.is_valid_capacity(marker.room_capacity)) \
 			or not PathDirection.is_valid(marker.marker_connection_direction) \
 			or marker.grid_position \
 				+ PathDirection.get_offset(marker.marker_connection_direction) \

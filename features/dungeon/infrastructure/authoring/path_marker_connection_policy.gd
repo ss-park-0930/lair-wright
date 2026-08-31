@@ -13,7 +13,7 @@ func is_marker_connected(
 	document: DungeonMapGraphDocument,
 	marker: DungeonMapGraphNodeDocument
 ) -> bool:
-	if marker == null or not DungeonMapGraphNodeKind.is_path_marker(marker.kind) \
+	if not _is_marker_node(marker) \
 		or not PathDirection.is_valid(marker.marker_connection_direction):
 		return false
 	var path_node := document.get_path_node_at(get_connected_path_position(marker))
@@ -46,7 +46,7 @@ func can_connect_direction(
 	direction: int
 ) -> bool:
 	if document == null or marker == null \
-		or not DungeonMapGraphNodeKind.is_path_marker(marker.kind) \
+		or not _is_marker_node(marker) \
 		or not PathDirection.is_valid(direction):
 		return false
 	var path_node := document.get_path_node_at(
@@ -59,7 +59,8 @@ func connect_to_existing_path(
 	document: DungeonMapGraphDocument,
 	marker: DungeonMapGraphNodeDocument
 ) -> void:
-	if marker == null or not PathDirection.is_valid(marker.marker_connection_direction):
+	if not _is_marker_node(marker) \
+		or not PathDirection.is_valid(marker.marker_connection_direction):
 		return
 	var path_node := document.get_path_node_at(get_connected_path_position(marker))
 	var definition := _get_path_definition(path_node)
@@ -77,7 +78,7 @@ func connect_markers_to_added_path(
 	path_position: Vector2i
 ) -> void:
 	for marker in document.nodes:
-		if DungeonMapGraphNodeKind.is_path_marker(marker.kind) \
+		if _is_marker_node(marker) \
 			and get_connected_path_position(marker) == path_position:
 			connect_to_existing_path(document, marker)
 
@@ -98,7 +99,7 @@ func is_marker_over_path(
 	marker: DungeonMapGraphNodeDocument
 ) -> bool:
 	return document != null and marker != null \
-		and DungeonMapGraphNodeKind.is_path_marker(marker.kind) \
+		and _is_marker_node(marker) \
 		and document.get_path_node_at(marker.grid_position) != null
 
 
@@ -106,7 +107,8 @@ func disconnect_from_path(
 	document: DungeonMapGraphDocument,
 	marker: DungeonMapGraphNodeDocument
 ) -> void:
-	if marker == null or not PathDirection.is_valid(marker.marker_connection_direction):
+	if not _is_marker_node(marker) \
+		or not PathDirection.is_valid(marker.marker_connection_direction):
 		return
 	var path_node := document.get_path_node_at(get_connected_path_position(marker))
 	var definition := _get_path_definition(path_node)
@@ -124,6 +126,15 @@ func _get_path_definition(node: DungeonMapGraphNodeDocument) -> PathPieceDefinit
 	if node == null or not DungeonMapGraphNodeKind.is_path_node(node.kind):
 		return null
 	return _path_piece_catalog.get_definition(node.path_piece_id)
+
+
+func _is_marker_node(node: DungeonMapGraphNodeDocument) -> bool:
+	return node != null \
+		and DungeonMapGraphNodeKind.is_path_marker(node.kind) \
+		and not (
+			DungeonMapGraphNodeKind.is_objective_room(node.kind) \
+			and RoomFootprint.is_valid_capacity(node.room_capacity)
+		)
 
 
 func _set_path_mask(node: DungeonMapGraphNodeDocument, connection_mask: int) -> void:

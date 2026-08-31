@@ -1,6 +1,10 @@
 class_name MapBattlePreviewGeometryBuilder
 extends RefCounted
 
+const ENTRANCE_BOUNDARY_POLICY := preload(
+	"res://features/dungeon/infrastructure/authoring/entrance_boundary_policy.gd"
+)
+
 var _path_piece_catalog: PathPieceCatalog
 var _room_path_connection_policy: RoomPathConnectionPolicy
 
@@ -26,14 +30,18 @@ func build(
 		match node.kind:
 			DungeonMapGraphNodeKind.Value.PATH:
 				_append_path_node(geometry, node, width)
-			DungeonMapGraphNodeKind.Value.ROOM:
-				_append_room(geometry, node)
-				_append_room_passages(geometry, node, width)
-			DungeonMapGraphNodeKind.Value.FACILITY:
-				geometry.add_room(Rect2(Vector2(node.grid_position), Vector2.ONE))
-			DungeonMapGraphNodeKind.Value.ENTRANCE, \
+			DungeonMapGraphNodeKind.Value.ROOM, \
 			DungeonMapGraphNodeKind.Value.HERO_GUARD, \
 			DungeonMapGraphNodeKind.Value.NEST:
+				if RoomFootprint.is_valid_capacity(node.room_capacity):
+					_append_room(geometry, node)
+					_append_room_passages(geometry, node, width)
+				else:
+					_append_legacy_objective_room(geometry, node)
+					_append_marker_passage(geometry, node, width)
+			DungeonMapGraphNodeKind.Value.FACILITY:
+				geometry.add_room(Rect2(Vector2(node.grid_position), Vector2.ONE))
+			DungeonMapGraphNodeKind.Value.ENTRANCE:
 				_append_marker_passage(geometry, node, width)
 	return geometry
 
@@ -95,6 +103,13 @@ func _append_room_passages(
 		)
 
 
+func _append_legacy_objective_room(
+	geometry: DungeonExcavationGeometry,
+	marker: DungeonMapGraphNodeDocument
+) -> void:
+	geometry.add_room(DungeonObjectiveRoomFootprint.get_map_rect(marker.grid_position))
+
+
 var _current_document: DungeonMapGraphDocument
 
 
@@ -108,3 +123,17 @@ func _append_marker_passage(
 	var start := Vector2(marker.grid_position) + Vector2.ONE * 0.5
 	var end := start + Vector2(PathDirection.get_offset(marker.marker_connection_direction))
 	geometry.add_segment(start, end, width)
+	if marker.kind != DungeonMapGraphNodeKind.Value.ENTRANCE:
+		return
+	var outward_direction: int = ENTRANCE_BOUNDARY_POLICY.get_outward_direction(
+		marker.grid_position,
+		_current_document.grid_size,
+		marker.marker_connection_direction
+	)
+	if not PathDirection.is_valid(outward_direction):
+		return
+	geometry.add_boundary_opening(
+		start,
+		start + Vector2(PathDirection.get_offset(outward_direction)),
+		width
+	)

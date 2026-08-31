@@ -24,9 +24,9 @@ func _draw() -> void:
 		DungeonMapGraphNodeKind.Value.ENTRANCE:
 			_draw_marker(center, "E", Color("5da5da"))
 		DungeonMapGraphNodeKind.Value.HERO_GUARD:
-			_draw_marker(center, "H", Color("df665d"))
+			_draw_objective_room(center, Color("6f3f3d"), Color("ef8a78"))
 		DungeonMapGraphNodeKind.Value.NEST:
-			_draw_marker(center, "N", Color("e0b44f"))
+			_draw_objective_room(center, Color("6b5730"), Color("f2c66d"))
 
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
@@ -72,6 +72,17 @@ func _draw_marker(center: Vector2, marker: String, color: Color) -> void:
 		font_size,
 		Color("241d15")
 	)
+
+
+func _draw_objective_room(
+	center: Vector2,
+	fill_color: Color,
+	border_color: Color
+) -> void:
+	var room_rect := Rect2(center - Vector2.ONE * 19.0, Vector2.ONE * 38.0)
+	draw_rect(room_rect, fill_color, true)
+	draw_rect(room_rect, border_color, false, 2.0)
+	MapObjectiveRoomIconRenderer.draw_icon(self, center, 27.0, _kind)
 
 
 func _on_pressed() -> void:

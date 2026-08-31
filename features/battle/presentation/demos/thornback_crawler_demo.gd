@@ -1,13 +1,14 @@
 class_name ThornbackCrawlerDemo
 extends Node2D
 
-enum MotionState { MOVING, WINDUP, STRIKE, RECOVERY }
+enum MotionState { MOVING, WINDUP, STRIKE, RECOVERY, HIT }
 
 const MOVE_SPEED := 190.0
 const ARRIVAL_DISTANCE := 16.0
 const WINDUP_DURATION := 0.28
 const STRIKE_DURATION := 0.18
 const RECOVERY_DURATION := 0.34
+const HIT_DURATION := ThornbackCrawlerSpriteRenderer.HIT_EFFECT_DURATION
 const MONSTER_SCALE := 1.55
 const ARENA_MARGIN := Vector2(180.0, 170.0)
 
@@ -40,7 +41,9 @@ func _process(delta: float) -> void:
 			if _advance_state(delta, STRIKE_DURATION, MotionState.RECOVERY):
 				_target_hit_flash = 0.16
 		MotionState.RECOVERY:
-			if _advance_state(delta, RECOVERY_DURATION, MotionState.MOVING):
+			_advance_state(delta, RECOVERY_DURATION, MotionState.HIT)
+		MotionState.HIT:
+			if _advance_state(delta, HIT_DURATION, MotionState.MOVING):
 				_target_index = (_target_index + 1) % _targets.size()
 	queue_redraw()
 
@@ -72,11 +75,13 @@ func _draw() -> void:
 		self,
 		_monster_position,
 		1,
-		_state != MotionState.MOVING,
+		_is_attacking(),
 		_attack_cooldown_for_frame(),
 		_elapsed_time,
 		_movement_direction,
-		MONSTER_SCALE
+		MONSTER_SCALE,
+		_hit_progress(),
+		-_movement_direction
 	)
 
 
@@ -120,3 +125,15 @@ func _attack_cooldown_for_frame() -> float:
 			return 1.20
 		_:
 			return 0.60
+
+
+func _is_attacking() -> bool:
+	return _state == MotionState.WINDUP \
+		or _state == MotionState.STRIKE \
+		or _state == MotionState.RECOVERY
+
+
+func _hit_progress() -> float:
+	if _state != MotionState.HIT:
+		return 0.0
+	return 1.0 - clampf(_state_time / HIT_DURATION, 0.0, 1.0)
